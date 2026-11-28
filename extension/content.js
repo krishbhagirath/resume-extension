@@ -41,8 +41,13 @@
   [hidden] { display: none !important; }
   * { box-sizing: border-box; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; }
   .wrap { position: fixed; right: 20px; bottom: 96px; z-index: 2147483646; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
-    --paper:#F5F7FA; --sheet:#fff; --ink:#18202E; --slate:#5A6578; --rule:#D8DEE7; --mark:#FFE14D; --error:#B8322A; --ok:#1F7A4D; --warn:#946200; --focus:#2F6FEB; }
-  @media (prefers-color-scheme: dark) { .wrap { --paper:#12161E; --sheet:#1A202B; --ink:#E7EBF2; --slate:#97A1B3; --rule:#2C3443; --mark:#E8C93A; --error:#F07A6E; --ok:#5FD19B; --warn:#E0B341; --focus:#7AA5FF; } }
+    --paper:#F5F7FA; --sheet:#fff; --ink:#18202E; --slate:#5A6578; --rule:#D8DEE7; --mark:#FFE14D; --error:#B8322A; --ok:#1F7A4D; --warn:#946200; --focus:#2F6FEB;
+    color-scheme: light; }
+  @media (prefers-color-scheme: dark) { .wrap { --paper:#12161E; --sheet:#1A202B; --ink:#E7EBF2; --slate:#97A1B3; --rule:#2C3443; --mark:#E8C93A; --error:#F07A6E; --ok:#5FD19B; --warn:#E0B341; --focus:#7AA5FF;
+    color-scheme: dark; } }
+  /* The opened dropdown list is drawn by the browser, not the page: give its rows our colors so the text never
+     ends up the same color as the list's background (light text on a white list on a light job site). */
+  select.act option, select.act optgroup { color: var(--ink); background-color: var(--sheet); }
   button { font: inherit; cursor: pointer; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .pillbox { position: relative; display: flex; align-items: center; }

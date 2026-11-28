@@ -270,6 +270,18 @@ def test_end_to_end_download_and_attach(browser, server):
     assert not runs() and browser.sw.evaluate("chrome.downloads.search({}).then(x => x.length)") == 0
     before = page.evaluate(cards)
 
+    # 1b. dropdown rows are readable in both themes: text never the same color as the list behind it
+    for scheme in ("dark", "light"):
+        page.emulate_media(color_scheme=scheme)
+        got = page.evaluate(f"""() => {{
+          const opts = [...{R}.querySelectorAll('#editor select.act option')];
+          // each row has its own solid background (not see-through to the browser's white list) and a different text color
+          const same = opts.filter(o => {{ const s = getComputedStyle(o);
+            return s.color === s.backgroundColor || s.backgroundColor === 'rgba(0, 0, 0, 0)' || s.backgroundColor === 'transparent'; }});
+          return [opts.length, same.length, getComputedStyle({R}.querySelector('.wrap')).colorScheme]; }}""")
+        assert got[0] > 0 and got[1] == 0 and got[2] == scheme, (scheme, got)
+    page.emulate_media(color_scheme="light")
+
     # 2. remove an item: re-planned right away, still no PDF
     out = before[0]
     page.evaluate(f"""() => {{ const sel = {R}.querySelector('#editor .card select[data-kind=item]');
