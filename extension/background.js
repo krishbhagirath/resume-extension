@@ -1,5 +1,5 @@
 // @ts-check
-// Service worker. Talks to the local Resume Tailor server, downloads finished PDFs, and remembers
+// Service worker. Talks to the local Resumax server, downloads finished PDFs, and remembers
 // the posting each tab last showed (so apply pages that hide the posting still work).
 //
 // MV3-safe: no long-running work lives here. The server runs each job; the page's content script
@@ -42,7 +42,7 @@ async function api(path, opts = {}, retry = true) {
     r = await fetch(server + path, { ...opts, headers: { "Content-Type": "application/json", "X-RT-Token": await token(), ...(opts.headers || {}) } });
   } catch (e) {
     if (e instanceof ServerError) throw e;
-    throw new ServerError(`Can't reach Resume Tailor at ${server}. It starts when you log in; or double-click start.bat.`, 0);
+    throw new ServerError(`Can't reach Resumax at ${server}. It starts when you log in; or double-click start.bat.`, 0);
   }
   if (r.status === 401 && retry) { await token(true); return api(path, opts, false); }
   const body = await r.json().catch(() => ({}));
@@ -101,7 +101,8 @@ async function handle(msg, sender) {
         const r = await fetch(server + "/api/health");
         const h = await r.json();
         let paired = true;
-        try { await token(); } catch { paired = false; }
+        // the server forgot this extension (you disconnected it, or it was set up again): introduce it again
+        try { await token(!h.paired); } catch { paired = false; }
         return { ok: true, ...h, server, paired };
       } catch { return { ok: false, server }; }
     }

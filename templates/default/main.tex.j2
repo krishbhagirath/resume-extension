@@ -48,10 +48,11 @@
 %% ---------- Header ----------
 \begin{center}
   {\Huge \scshape \VAR{p.first_name} \VAR{p.last_name}} \\ \vspace{2pt}
-  \small \VAR{p.phone} $|$ \href{mailto:\VAR{p.email_raw}}{\VAR{p.email}} $|$ \VAR{p.location}
+  \small \BLOCK{if p.phone}\VAR{p.phone} $|$ \BLOCK{endif}\href{mailto:\VAR{p.email_raw}}{\VAR{p.email}}\BLOCK{if p.location} $|$ \VAR{p.location}\BLOCK{endif}
   \BLOCK{for l in p.links} $|$ \href{\VAR{l.url_raw}}{\underline{\VAR{l.label}}}\BLOCK{endfor}
 \end{center}
 
+\BLOCK{if education}
 %% ---------- Education ----------
 \section{Education}
 \begin{headlist}
@@ -62,6 +63,7 @@
   \BLOCK{endif}
 \BLOCK{endfor}
 \end{headlist}
+\BLOCK{endif}
 
 \BLOCK{if experiences}
 %% ---------- Experience ----------

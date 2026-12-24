@@ -53,17 +53,17 @@
   .pillbox { position: relative; display: flex; align-items: center; }
   .pill { display: flex; align-items: center; gap: 8px; background: #18202E; color: #fff; border: 0; border-radius: 999px;
     padding: 9px 15px 9px 11px; font-size: 13.5px; font-weight: 600; box-shadow: 0 6px 20px rgba(24,32,46,.28); touch-action: none; user-select: none; }
-  .pill .mark { width: 18px; height: 18px; border-radius: 4px; background: #FFE14D; display: grid; place-items: center; }
-  .pill .mark i { display: block; width: 10px; height: 2px; background: #18202E; box-shadow: 0 -4px 0 #18202E, 0 4px 0 #18202E; }
   .pill:hover { background: #26324A; }
   .pill.dragging { cursor: grabbing; opacity: .9; }
   .dismiss { position: absolute; top: -7px; left: -7px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #5A6578; color: #fff;
     font-size: 13px; line-height: 20px; padding: 0; opacity: 0; transition: opacity .15s; }
   .pillbox:hover .dismiss, .dismiss:focus-visible { opacity: 1; }
   .panel { width: 420px; max-width: calc(100vw - 40px); max-height: calc(100vh - 140px); overflow: auto; background: var(--paper); color: var(--ink);
-    border: 1px solid var(--rule); border-radius: 12px; padding: 14px; font-size: 13px; line-height: 1.45; box-shadow: 0 12px 40px rgba(24,32,46,.25); }
-  .head { display: flex; align-items: center; margin-bottom: 10px; }
-  .head h2 { font-size: 14.5px; margin: 0; font-weight: 700; flex: 1; }
+    border: 1px solid var(--rule); border-radius: 14px; padding: 16px; font-size: 13px; line-height: 1.45; box-shadow: 0 12px 40px rgba(24,32,46,.25); }
+  .head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+  .head h2 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -.01em; flex: 1; }
+  .mark { width: 18px; height: 18px; border-radius: 4px; background: #FFE14D; display: grid; place-items: center; flex: none; }
+  .mark i { display: block; width: 10px; height: 2px; background: #18202E; box-shadow: 0 -4px 0 #18202E, 0 4px 0 #18202E; }
   .x { background: none; border: 0; color: var(--slate); font-size: 20px; line-height: 1; padding: 2px 6px; border-radius: 6px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   label { display: flex; flex-direction: column; gap: 3px; color: var(--slate); margin-bottom: 8px; min-width: 0; font-size: 12px; }
@@ -88,9 +88,9 @@
   .editor { display: flex; flex-direction: column; gap: 6px; }
   .ed-head { display: flex; flex-direction: column; margin-bottom: 2px; }
   .ed-head small { color: var(--slate); font-size: 12px; }
-  .editor h3 { margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--slate); }
-  .card { background: var(--sheet); border: 1px solid var(--rule); border-left: 3px solid var(--rule); border-radius: 8px; padding: 8px 10px; }
-  .card.changed { border-left-color: var(--mark); }
+  .editor h3 { margin: 10px 0 0; font-size: 14px; font-weight: 650; }
+  .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 9px; padding: 9px 11px; }
+  .card.changed { border-color: var(--mark); box-shadow: 0 0 0 1px var(--mark); }
   .card.gone .nm { text-decoration: line-through; color: var(--slate); }
   .row1 { display: flex; gap: 8px; align-items: center; }
   .row1 .nm { flex: 1; min-width: 0; font-weight: 600; }
@@ -143,7 +143,7 @@
     root.innerHTML = `<style>${STYLE}</style>
       <div class="wrap">
         <section class="panel" hidden role="dialog" aria-label="Tailor resume">
-          <div class="head"><h2>Tailor resume to this job</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
+          <div class="head"><span class="mark" aria-hidden="true"><i></i></span><h2>Tailor your resume</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
           <div class="row">
             <label>Company <input id="company" autocomplete="off" maxlength="120"></label>
             <label>Role <input id="role" autocomplete="off" maxlength="200"></label>
@@ -156,7 +156,7 @@
           <div class="result" id="result"></div>
           <div class="foot">
             <button class="link" data-act="hideSite">Hide on this site</button>
-            <button class="link" data-act="openApp">Open Resume Tailor</button>
+            <button class="link" data-act="openApp">Open Resumax</button>
           </div>
         </section>
         <div class="pillbox">
@@ -238,6 +238,7 @@
     }
     if (polling) return;
     $("#result").innerHTML = "";
+    { const mk = $("[data-act=make]"); if (mk) mk.hidden = false; }
     setMsg('<span class="spin"></span> Reading the job posting…');
     const [health, found] = await Promise.all([send({ type: "health" }), gatherJob()]);
     job = found;
@@ -247,15 +248,19 @@
     $("#jd").value = job.jd || "";
     renderSource();
     if (!health.ok) {
-      setMsg("Resume Tailor isn't running.\nIt starts when you log in; or double-click start.bat in your resume-tailor folder.", "err");
+      setMsg("Resumax isn't running.\nDouble-click start.bat in your Resumax folder, then open this again.", "err");
     } else if (!health.paired) {
-      setMsg("This extension isn't paired with your server. Open Resume Tailor → Settings → Reset pairing, then try again.", "err");
+      setMsg("Another copy of the extension is connected to Resumax. Open Resumax, go to Settings, click Disconnect it, then try again.", "err");
+    } else if (health.needs_setup) {
+      setMsg("Resumax doesn't know your experience yet. Setting that up takes a few minutes, once.", "warn");
+      $("#result").innerHTML = '<button class="primary" data-act="openApp">Set up Resumax</button>';
+      $(".primary[data-act=make]").hidden = true;
     } else if (!job.jd) {
       $("#jdWrap").hidden = false;
       setMsg("Couldn't find the posting on this page. Paste it in the box, or highlight it on the page and reopen.", "err");
       $("#jd").focus();
     } else {
-      setMsg(health.problem ? `${esc(health.problem)}\nUntil then, the built-in matcher is used.` : "", health.problem ? "warn" : "");
+      setMsg(health.problem ? `${esc(health.problem)}\nUntil then, keyword matching is used.` : "", health.problem ? "warn" : "");
       $(".primary[data-act=make]").focus();
     }
   }
@@ -267,8 +272,8 @@
     const src = $("#src");
     src.className = "src" + (low ? " warn" : "");
     src.innerHTML = n
-      ? `${n} words from ${esc(job?.source || "the box")}` +
-        (conf != null ? ` · ${low ? "may be incomplete" : "looks complete"} (${pct(conf)})${low && job.issues?.length ? ": " + esc(job.issues.join(", ")) : ""}` : "") +
+      ? `Read ${n} words from ${esc(job?.source || "the box")}` +
+        (conf != null ? `, ${low ? "but it may be incomplete" : "which looks like the whole posting"}${low && job.issues?.length ? ": " + esc(job.issues.join(", ")) : ""}` : "") +
         `. <button class="link" data-act="editJd">${$("#jdWrap").hidden ? "Check text" : "Hide text"}</button>`
       : "";
     if (low) $("#jdWrap").hidden = false;
@@ -349,7 +354,7 @@
     const res = j.result;
     if (!$("#company").value) $("#company").value = res.company || "";
     if (!$("#role").value) $("#role").value = res.role || "";
-    if (btn) { btn.className = "secondary"; btn.textContent = "Start over (new plan)"; btn.dataset.act = "startOver"; }
+    if (btn) { btn.className = "secondary"; btn.textContent = "Start over"; btn.dataset.act = "startOver"; }
     if (res.run_id) showBuilt(j);
     else await showDraft(res.draft_id, res);
   }
@@ -370,8 +375,7 @@
     const warnings = ((res && res.warnings) || []).map((/** @type {string} */ w) => `\n${esc(w)}`).join("");
     setMsg(`Preview ready. Change anything below, then <b>Build PDF</b>.${warnings}`, warnings ? "warn" : "ok");
     $("#result").innerHTML = `
-      <div class="stats"><span class="chip">${st.llm_requests ? `${st.llm_requests} Claude call` : st.llm_cached ? "Claude answer reused" : "no Claude usage"}</span>
-        <span class="chip">${st.seconds ?? "?"}s to plan</span><span class="chip" id="linesChip"></span></div>
+      <div class="stats"><span class="chip">${st.llm_requests || st.llm_cached ? "Ranked by Claude" : "Matched on your computer"}</span><span class="chip" id="linesChip"></span></div>
       <div class="editor" id="editor"></div>
       <div class="buildbar"><button class="link" data-act="resetDraft" id="resetDraft">Undo all changes</button>
         <button class="primary" data-act="build">Build PDF</button></div>
@@ -383,9 +387,9 @@
     const box = $("#editor");
     if (!box || !draft) return;
     const pv = draft.preview, opts = draft.options;
-    $("#linesChip").textContent = `~${Math.round(pv.lines_used)} of ${Math.round(pv.budget)} lines`;
+    $("#linesChip").textContent = `About ${Math.round(pv.lines_used)} of ${Math.round(pv.budget)} lines used`;
     $("#resetDraft").hidden = !draft.changed;
-    box.innerHTML = `<div class="ed-head"><b>On this resume</b><small>Drag ⠿ to reorder, ✎ to reword a bullet, use a dropdown to remove or replace, or + Add for another item or point. Each change updates in about a second; nothing compiles until Build PDF.</small></div>` +
+    box.innerHTML = `<div class="ed-head"><b>On this resume</b><small>Click an entry to see its points. Drag ⠿ to reorder, or use a menu to swap or remove. Your saved experience isn't changed.</small></div>` +
       Object.entries(SECTION).map(([sec, label]) => {
         const rows = pv[sec] || [];
         // items you could add: unused, printable, and not the same work as something already on the page
@@ -413,7 +417,7 @@
         <div class="brow"><span class="grip" title="Drag to reorder">⠿</span>
           <span class="tx">${esc(b.text)}${b.edited ? ' <span class="tag">edited</span>' : ""}</span>
           <button class="icon" data-act="editText" title="Edit wording" aria-label="Edit wording">✎</button></div>
-        <div class="bact"><select class="act" data-kind="bullet" data-out="${esc(b.id)}" aria-label="Change this bullet">
+        <div class="bact"><select class="act" data-kind="bullet" data-out="${esc(b.id)}" aria-label="Change this point">
             <option value="keep">Keep</option><option value="remove">Remove</option>
             ${swaps.length ? `<optgroup label="Swap for">${swaps.map((/** @type {any} */ o) =>
               `<option value="${esc(o.id)}">${esc(cut((o.same_as ? "Other wording: " : "") + o.text, 80))}</option>`).join("")}</optgroup>` : ""}
@@ -421,8 +425,8 @@
     }).join("");
     return `<div class="card" data-item="${esc(it.id)}">
       <div class="row1"><span class="grip" title="Drag to reorder">⠿</span>
-        <button class="chev" data-act="toggleItem" aria-expanded="${open}" aria-label="Show bullets">${open ? "▾" : "▸"}</button>
-        <div class="nm" data-act="toggleItem">${esc(it.title)}<small>${it.org ? esc(it.org) + " · " : ""}${it.bullets.length} bullet${it.bullets.length === 1 ? "" : "s"}${spare.length ? ` · ${spare.length} unused` : ""}</small></div>
+        <button class="chev" data-act="toggleItem" aria-expanded="${open}" aria-label="Show points">${open ? "▾" : "▸"}</button>
+        <div class="nm" data-act="toggleItem">${esc(it.title)}<small>${it.org ? esc(it.org) + ", " : ""}${it.bullets.length} point${it.bullets.length === 1 ? "" : "s"}${spare.length ? `, ${spare.length} more to choose from` : ""}</small></div>
         <select class="act" data-kind="item" data-out="${esc(it.id)}" aria-label="Change ${esc(it.title)}">
           <option value="keep">Keep</option><option value="remove">Remove</option>
           ${cands.length ? `<optgroup label="Replace with"><option value="any">Best fit for this job</option>${cands.map((u) =>
@@ -496,7 +500,7 @@
     const fc = res.fit_changes || { dropped: [], added: [] };
     const fit = fc.dropped.length || fc.added.length
       ? `\nTo fit one page, the layout step ${[fc.dropped.length ? `left out: ${fc.dropped.map((/** @type {any} */ b) => `“${cut(b.text, 60)}”`).join(", ")}` : "",
-          fc.added.length ? `added ${fc.added.length} bullet${fc.added.length === 1 ? "" : "s"}` : ""].filter(Boolean).join("; ")}.`
+          fc.added.length ? `added ${fc.added.length} point${fc.added.length === 1 ? "" : "s"}` : ""].filter(Boolean).join("; ")}.`
       : "";
     const warnings = (res.warnings || []).map((/** @type {string} */ w) => `\n${esc(w)}`).join("");
     setMsg(`Ready: <span class="file">${esc(res.filename)}</span>.${esc(fit)}${warnings}`, fit || warnings || !sc.one_page ? "warn" : "ok");

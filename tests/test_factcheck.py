@@ -2,7 +2,7 @@ import pytest
 
 import factcheck
 
-ITEM = {"id": "mobilitiq", "title": "AI/ML Engineer Intern", "org": "MobilitiQ", "stack": "",
+ITEM = {"id": "harborline", "title": "AI/ML Engineer Intern", "org": "Harborline", "stack": "",
         "bullets": [{"id": "m1", "text": "Accelerated ride-hailing simulation 19$\\times$ using A* routing and NumPy vectorization in Python."}]}
 B = ITEM["bullets"][0]
 

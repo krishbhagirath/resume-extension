@@ -1,4 +1,4 @@
-"""Local server for Resume Tailor. Run with:  python server/app.py
+"""Local server for Resumax. Run with:  python server/app.py
 
 Listens on 127.0.0.1 only. Websites you visit can't use it:
   * the Host header must be 127.0.0.1/localhost (blocks DNS-rebinding tricks)
@@ -30,7 +30,8 @@ from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
+ENV_FILE = Path(os.getenv("RESUMAX_ENV", ROOT / ".env"))      # where the engine choice and API key are kept
+load_dotenv(ENV_FILE)
 
 import analyzer  # noqa: E402
 import bank as bankmod  # noqa: E402
@@ -49,6 +50,7 @@ PORT = int(os.getenv("PORT", 8765))
 DATA_DIR = BANK_PATH.parent
 TOKEN_FILE = DATA_DIR / ".token"
 PAIR_FILE = DATA_DIR / ".paired-extension"
+SAMPLE_BANK = ROOT / "data" / "example-bank.yaml"
 MAX_JD = 60_000
 EXT_ORIGIN = re.compile(r"^chrome-extension://[a-p]{32}$")
 
@@ -66,7 +68,7 @@ def _token() -> str:
 
 TOKEN = _token()
 store = pipeline.JobStore(OUTPUT_DIR, BANK_PATH)
-app = FastAPI(title="Resume Tailor", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Resumax", docs_url=None, redoc_url=None, openapi_url=None)
 
 
 # ---------------------------------------------------------------- security
@@ -139,6 +141,9 @@ def _meta(run_id: str) -> dict:
 
 
 def _bank_or_400() -> dict:
+    if not BANK_PATH.exists():
+        raise HTTPException(409, {"message": "Resumax doesn't know your experience yet. Open Resumax and finish the "
+                                             "setup, then try again.", "code": "setup_needed", "errors": []})
     try:
         return bankmod.load_dict(BANK_PATH)
     except bankmod.ValidationError as e:
@@ -154,19 +159,22 @@ def health():
     """No secrets here: this endpoint is readable without a token."""
     eng = llm.engine()
     info = {"ok": True, "engine": eng, "model": llm.model_name(),
-            "compiler": Path((render.find_compiler() or ["none"])[0]).stem, "paired": bool(_paired())}
+            "compiler": Path((render.find_compiler() or ["none"])[0]).stem, "paired": bool(_paired()),
+            "needs_setup": not BANK_PATH.exists()}
     problem = ""
     if eng == "claude-code":
         st = llm.claude_code_status()
         info["mode"] = "claude-code" if st["installed"] and st["logged_in"] else "offline"
         if not st["installed"]:
-            problem = "Claude Code isn't installed. Run setup.bat."
+            problem = "Claude Code isn't installed."
         elif not st["logged_in"]:
-            problem = "Resume Tailor's Claude account isn't signed in. Double-click claude-login.bat."
+            problem = "Resumax's Claude account isn't signed in. Double-click local\\claude-login.bat."
         elif st["auth"] in ("api_key", "api_key_helper"):
-            problem = "Claude Code is signed in with an API key, which bills the API. Run claude-login.bat again."
+            problem = "Claude Code is signed in with an API key, which bills the API. Run local\\claude-login.bat again."
     elif eng == "api":
         info["mode"] = "api" if os.getenv("ANTHROPIC_API_KEY") else "offline"
+        if info["mode"] == "offline":
+            problem = "Claude ranking is on but there's no API key. Add one in Settings."
     elif eng == "local":
         import importlib.util
         if importlib.util.find_spec("fastembed"):
@@ -182,13 +190,126 @@ def health():
     return info
 
 
+# ---------------------------------------------------------------- first-time setup
+
+def _is_sample(bank: dict) -> bool:
+    """True while the made-up example person is still the bank."""
+    return (bank.get("profile") or {}).get("email", "").endswith("@example.com") and \
+        any(i.get("id") == "harborline" for i in bank.get("experiences") or [])
+
+
+@app.get("/api/setup")
+def setup_status():
+    """What's done and what's left, so the page knows whether to walk you through the setup."""
+    bank = {}
+    if BANK_PATH.exists():
+        try:
+            bank = bankmod.load_dict(BANK_PATH)
+        except Exception:
+            bank = {}      # a broken file is still yours: the editor shows what to fix, never the setup
+    resumes = len(list(OUTPUT_DIR.glob("*/run.json"))) if OUTPUT_DIR.exists() else 0
+    return {"bank": BANK_PATH.exists(), "sample": _is_sample(bank), "paired": bool(_paired()), "resumes": resumes,
+            "first_name": (bank.get("profile") or {}).get("first_name", ""),
+            "engine": llm.engine(), "key_set": bool(os.getenv("ANTHROPIC_API_KEY")), "personal_engine": bool(llm.personal()),
+            "extension_folder": str(ROOT / "extension"), "compiler": render.find_compiler() is not None}
+
+
+class FirstBank(BaseModel):
+    bank: dict | None = None      # None = use the sample person
+
+
+@app.post("/api/setup/bank")
+def setup_bank(body: FirstBank):
+    """Creates your first bank. Never replaces a real one: only a missing bank or the sample."""
+    if BANK_PATH.exists():
+        try:
+            replaceable = _is_sample(bankmod.load_dict(BANK_PATH))
+        except Exception:
+            replaceable = False
+        if not replaceable:
+            raise HTTPException(409, "You already have an experience bank. Edit it on the Experience tab.")
+    if body.bank is None:
+        BANK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        BANK_PATH.write_text(SAMPLE_BANK.read_text(encoding="utf-8"), encoding="utf-8")
+        data = bankmod.load_dict(BANK_PATH)
+    else:
+        try:
+            data = bankmod.to_dict(bankmod.save(BANK_PATH, body.bank))
+        except bankmod.ValidationError as e:
+            raise HTTPException(422, {"message": "Some details need fixing first.", "errors": bankmod.format_errors(e)})
+    return {"ok": True, "version": bankmod.version_hash(data)}
+
+
+@app.post("/api/setup/open-extension-folder")
+def open_extension_folder():
+    """Shows the extension folder in the file manager, so it's easy to pick in Chrome."""
+    import subprocess
+    folder = str(ROOT / "extension")
+    try:
+        if sys.platform == "win32":
+            os.startfile(folder)  # noqa: S606 (a fixed folder of this app)
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder])
+    except Exception:
+        raise HTTPException(500, f"Couldn't open the folder. It's here: {folder}")
+    return {"ok": True}
+
+
+def _save_env(values: dict[str, str]) -> None:
+    """Set KEY=value lines in .env, keeping every other line and comment."""
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    for key, value in values.items():
+        at = next((i for i, x in enumerate(lines) if re.match(rf"\s*{key}\s*=", x)), None)
+        if at is None:
+            at = next((i for i, x in enumerate(lines) if re.match(rf"\s*#\s*{key}\s*=\s*$", x)), None)
+        if at is None:
+            lines.append(f"{key}={value}")
+        else:
+            lines[at] = f"{key}={value}"
+        if value:
+            os.environ[key] = value
+        else:
+            os.environ.pop(key, None)
+    tmp = ENV_FILE.with_name(ENV_FILE.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tmp.replace(ENV_FILE)
+
+
+class EngineBody(BaseModel):
+    engine: Literal["local", "offline", "api", "claude-code"]
+    api_key: str | None = Field(None, max_length=300)     # only when it changes; "" removes it
+
+
+@app.post("/api/engine")
+def set_engine(body: EngineBody):
+    """Chooses how your points get ranked. An API key is checked before it's saved, is stored only in .env on
+    this computer, and is never sent back to the page."""
+    if body.engine == "claude-code" and not llm.personal():
+        raise HTTPException(400, "That option isn't available.")
+    values = {"ENGINE": body.engine}
+    key = body.api_key.strip() if body.api_key is not None else None
+    if key:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,300}", key):
+            raise HTTPException(400, "That doesn't look like an API key. Copy the whole key from the Claude Console.")
+        try:
+            llm.check_key(key)
+        except llm.LLMError as e:
+            raise HTTPException(400, str(e))
+    if key is not None:
+        values["ANTHROPIC_API_KEY"] = key
+    if body.engine == "api" and not (key or (key is None and os.getenv("ANTHROPIC_API_KEY"))):
+        raise HTTPException(400, "Paste an API key to use Claude ranking.")
+    _save_env(values)
+    return {"ok": True, "health": health(), "key_set": bool(os.getenv("ANTHROPIC_API_KEY"))}
+
+
 @app.post("/api/pair")
 def pair(request: Request):
     """Gives the token to the Chrome extension. Websites can't fake a chrome-extension:// origin.
     (POST because Chrome only sends the extension's Origin header on non-GET requests.)"""
     origin = request.headers.get("origin", "")
     if not EXT_ORIGIN.match(origin):
-        raise HTTPException(403, "Only the Resume Tailor extension can pair.")
+        raise HTTPException(403, "Only the Resumax extension can pair.")
     ext_id = origin.removeprefix("chrome-extension://")
     current = _paired()
     if current and current != ext_id:
@@ -458,9 +579,13 @@ def parse_resume(body: PdfBody):
     if not data.startswith(b"%PDF"):
         raise HTTPException(400, "That isn't a PDF.")
     try:
-        return importer.parse_resume(data)
+        found = importer.parse_resume(data)
     except Exception as e:
         raise HTTPException(400, f"Couldn't read that PDF: {e}")
+    if not found.pop("pages_with_text"):
+        raise HTTPException(400, "That PDF is a picture of a resume, so there's no text to read. Export it from Word "
+                                 "or Google Docs as a PDF, or fill in your details by hand.")
+    return found
 
 
 @app.get("/api/bank/lines")
@@ -478,7 +603,7 @@ def bank_lines():
 
 @app.get("/api/usage")
 def usage():
-    """Claude usage by Resume Tailor, from saved runs (tokens as reported by Claude Code)."""
+    """Claude usage by Resumax, from saved runs."""
     from datetime import datetime, timedelta
     now = datetime.now()
     windows = {"today": now.replace(hour=0, minute=0, second=0, microsecond=0), "7d": now - timedelta(days=7),
@@ -1112,12 +1237,12 @@ if __name__ == "__main__":
         sys.stdout = sys.stderr = log
 
     if already_running(PORT):
-        print(f"Resume Tailor is already running at {url}")
+        print(f"Resumax is already running at {url}")
         if "--open" in sys.argv:
             webbrowser.open(url)
         sys.exit(0)
 
-    print(f"Resume Tailor running at {url}  (keep this window open, Ctrl+C to stop)")
+    print(f"Resumax running at {url}  (keep this window open, Ctrl+C to stop)")
     if "--open" in sys.argv:
         import threading
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()

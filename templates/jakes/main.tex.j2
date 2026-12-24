@@ -113,19 +113,20 @@
 
 \begin{document}
 
-%% Resume Tailor fills in the parts marked VAR / BLOCK from data/experiences.yaml.
+%% Resumax fills in the parts marked VAR / BLOCK from data/experiences.yaml.
 %% layout.* are spacing knobs the one-page optimizer may nudge within safe bounds (defaults = original look).
 
 %----------HEADING----------
 \begin{center}
     {\Huge \scshape \VAR{p.first_name} \VAR{p.last_name}} \\ \vspace{1pt}
-    \small \raisebox{-0.1\height}\faPhone\ \VAR{p.phone} ~
-    \href{mailto:\VAR{p.email_raw}}{\raisebox{-0.2\height}\faEnvelope\ \underline{\VAR{p.email}}}\BLOCK{for l in p.links} ~
+    \small \BLOCK{if p.phone}\raisebox{-0.1\height}\faPhone\ \VAR{p.phone} ~\BLOCK{endif}
+    \BLOCK{if p.email}\href{mailto:\VAR{p.email_raw}}{\raisebox{-0.2\height}\faEnvelope\ \underline{\VAR{p.email}}}\BLOCK{endif}\BLOCK{for l in p.links} ~
     \href{\VAR{l.url_raw}}{\BLOCK{if l.icon}\raisebox{-0.2\height}\VAR{l.icon}\ \BLOCK{endif}\underline{\VAR{l.label}}}\BLOCK{endfor}
 
     \vspace{-8pt}
 \end{center}
 
+\BLOCK{if education}
 %-----------EDUCATION-----------
 \section{Education}
   \resumeSubHeadingListStart
@@ -142,6 +143,7 @@
 \BLOCK{endif}
 \BLOCK{endfor}
   \resumeSubHeadingListEnd
+\BLOCK{endif}
 
 \BLOCK{if experiences}
 %-----------EXPERIENCE-----------
@@ -167,7 +169,7 @@
     \resumeSubHeadingListStart
 \BLOCK{for x in projects}
       \resumeProjectHeading
-          {\textbf{\VAR{x.title}}\BLOCK{if x.url} \href{\VAR{x.url}}{$\nearrow$}\BLOCK{endif} $|$ \emph{\VAR{x.stack}}}{\VAR{x.dates}}
+          {\textbf{\VAR{x.title}}\BLOCK{if x.url} \href{\VAR{x.url}}{$\nearrow$}\BLOCK{endif}\BLOCK{if x.stack} $|$ \emph{\VAR{x.stack}}\BLOCK{endif}}{\VAR{x.dates}}
           \resumeItemListStart
 \BLOCK{for b in x.bullets}
             \resumeItem{\VAR{b}}

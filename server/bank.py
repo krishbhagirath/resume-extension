@@ -220,7 +220,7 @@ def to_dict(bank: Bank) -> dict:
     return bank.model_dump(mode="json", exclude_defaults=False)
 
 
-HEADER = """# Resume Tailor experience bank (schema v{v}). Edit here or on the Experience bank page.
+HEADER = """# Resumax experience bank (schema v{v}). Edit here or on the Experience bank page.
 # Bullets: one accomplishment each. alt_of = another wording of a bullet (never both used).
 # overlaps = items describing the same work (only one used). pinned = always include.
 # lead = the item's intro point; whenever the item is on the page, so is this point, printed first.

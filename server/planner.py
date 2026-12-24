@@ -233,11 +233,11 @@ class Selection:
         return out
 
     # ------------------------------------------------------------ operations
-    def add_once(self, slack: float = 0.0) -> bool:
+    def add_once(self, slack: float = 0.0, least: float = 0.05) -> bool:
         """Add the best feasible unit that fits the budget (+slack lines). False if none."""
         room = self.budget + slack - self.used()
         for ratio, g, item_id, ids in self.options():
-            if g <= 0.05:
+            if g <= least:
                 break
             cost = sum(self.cands[b].lines for b in ids) + (0 if self.chosen.get(item_id) else
                                                               HEADER_LINES[self.items[item_id]["section"]])
@@ -393,5 +393,8 @@ def plan(bank: dict, job: JobAnalysis, cands: list[Candidate], items: dict, budg
             sel.chosen[c.item_id] = [c.bullet_id] + ([lead.bullet_id] if lead else [])
             sel.log.append(f"pinned bullet {c.bullet_id}")
     while sel.add_once():
+        pass
+    # a short bank: something you did, even off topic, beats a half-empty page
+    while sel.used() < sel.budget * 0.6 and sel.add_once(least=-1.0):
         pass
     return sel

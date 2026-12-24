@@ -36,6 +36,7 @@ def test_exactly_one_page(real_bank, name):
 def test_overflow_is_recovered(real_bank):
     """Start from a plan that is far too long (wrong line estimate): measuring the real PDF
     must drive trimming / swapping / tightening until it fits."""
+    real_bank["settings"].update(max_experiences=6, max_projects=8)      # enough to overflow, whatever the bank's size
     job = analyzer.analyze(JDS["backend"])
     cands, items = retrieval.score_bank(real_bank, job)
     sel = planner.plan(real_bank, job, cands, items, budget=planner.default_budget(real_bank) + 25)
@@ -85,6 +86,16 @@ def test_bullet_line_measurement(real_bank):
     assert 90 <= linefit.chars_per_line(fit) <= 140
     for f in fit.values():
         assert 1 <= f["lines"] <= 4 and 0 < f["last_fill"] <= 1.01
+
+
+@pytest.mark.parametrize("text", ["Verified the official design against 47 programs.", "Efficient offline sync cut traffic 12\\%.",
+                                  "Trained a model to test $R^2$ 0.91 on 3 subjects."])
+def test_joined_letters_and_symbols_are_measured(small_bank, text):
+    """LaTeX prints "ffi" as one character: points starting with such words used to go unmeasured."""
+    import linefit
+    small_bank["settings"]["latex_bullets"] = True
+    small_bank["experiences"][0]["bullets"][0]["text"] = text
+    assert "acme-api" in linefit.bank_fit(small_bank)
 
 
 def test_short_last_lines_reported(real_bank):

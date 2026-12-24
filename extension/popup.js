@@ -18,9 +18,14 @@ async function init() {
   if (hiddenSites.includes(siteHost)) { $("siteLine").hidden = false; $("siteText").textContent = `Hidden on ${siteHost}`; }
   const h = await send({ type: "health" });
   $("dot").className = "dot " + (h.ok && h.paired ? "ok" : "bad");
-  if (!h.ok) setMsg("The server isn't running. It starts when you log in, or double-click start.bat.", true);
-  else if (!h.paired) setMsg("Not paired with the server. In Resume Tailor → Settings, press Reset pairing, then reopen this.", true);
-  else setMsg(h.mode === "offline" ? (h.problem || "Using the built-in matcher.") : `Using Claude (${h.model}).`);
+  if (!h.ok) setMsg("Resumax isn't running. Double-click start.bat in your Resumax folder.", true);
+  else if (!h.paired) setMsg("Another copy of the extension is connected. In Resumax, go to Settings and click Disconnect it, then reopen this.", true);
+  else if (h.needs_setup) {
+    setMsg("Welcome. Tell Resumax what you've done first; it takes a few minutes, once.");
+    $("open").hidden = true;
+    $("openApp").className = "primary";
+    $("openApp").textContent = "Set up Resumax";
+  } else setMsg(h.problem || (["api", "claude-code"].includes(h.mode) ? "Ranking with Claude." : "Matching on this computer."));
 }
 
 $("open").addEventListener("click", async () => {
@@ -34,7 +39,7 @@ $("open").addEventListener("click", async () => {
     // running a cut-off copy (or none). Reloading the tab loads the current one.
     const web = /^https?:/.test(tab.url || "https:");
     setMsg(web ? "This tab is running an older copy of the extension (it was open when the extension updated). Reload it, then click Tailor resume again."
-               : "This page can't be read. You can paste the posting in Resume Tailor instead.", true);
+               : "This page can't be read. You can paste the posting in Resumax instead.", true);
     $("reload").hidden = !web;
   }
 });

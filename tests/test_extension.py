@@ -119,7 +119,7 @@ def test_extraction(browser, url, company, role, must):
     assert must in got["jd"]
     for noise in ("cookies", "Sign in", "Share", "Apply for this job", "Privacy", "Submit application", "First name"):
         assert noise not in got["jd"], noise
-    assert "looks complete" in got["src"], got["src"]
+    assert "looks like the whole posting" in got["src"], got["src"]
     page.close()
 
 

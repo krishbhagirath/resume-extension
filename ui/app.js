@@ -1,4 +1,4 @@
-// Resume Tailor web page. Talks only to this local server (token from the page's meta tag).
+// Resumax web page. Talks only to this local server (token from the page's meta tag).
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -9,6 +9,24 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const plain = (s) => String(s ?? "").replace(/\\(?:textbf|textit|emph|underline|texttt)\{([^{}]*)\}/g, "$1")
   .replace(/\$\\times\$/g, "×").replace(/\$\\sim\$/g, "~").replace(/\$\\pm\$/g, "±").replace(/\$\|\$/g, "|")
   .replace(/\$\\(?:to|rightarrow)\$/g, "→").replace(/\\([%$&#_{}])/g, "$1");
+// Points are stored with LaTeX formatting but edited as plain text, with **bold** for bold.
+const SYMBOLS = [["$\\times$", "×"], ["$\\sim$", "~"], ["$\\pm$", "±"], ["$\\approx$", "≈"], ["$\\geq$", "≥"], ["$\\leq$", "≤"],
+  ["$\\to$", "→"], ["$\\rightarrow$", "→"], ["$\\nearrow$", "↗"], ["$\\cdot$", "·"], ["$|$", "|"], ["$R^2$", "R²"]];
+function friendly(s) {
+  let t = String(s ?? "").replace(/\\textbf\{([^{}]*)\}/g, "**$1**");
+  for (const [tex, ch] of SYMBOLS) t = t.replaceAll(tex, ch);
+  return t.replace(/\\([%$&#_])/g, "$1");
+}
+function unfriendly(s) {
+  let t = String(s ?? "").replace(/(?<!\\)([%$&#_])/g, "\\$1").replace(/\*\*([^*]+)\*\*/g, "\\textbf{$1}");
+  for (const [tex, ch] of SYMBOLS) if (ch !== "|") t = t.replaceAll(ch, tex);
+  return t;
+}
+// what a point looks like on paper: bold kept, measurable results marked with the highlighter
+const NUMBER = /(?<![A-Za-z\d.])((?:\$|~)?\d[\d,]*(?:\.\d+)?(?:\s?(?:%|×|x\b|K\b|M\b|ms\b|s\b|GB\b|seconds?\b|minutes?\b|hours?\b|days?\b|weeks?\b|months?\b))?\+?)/g;
+const onPaper = (text) => esc(text).replace(/&#39;/g, "'").replace(NUMBER, "<mark>$1</mark>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const rankedBy = (mode) => ({ offline: "Matched by keywords", local: "Matched on this computer" }[mode] || "Ranked by Claude");
+const usesAI = () => ["api", "claude-code"].includes(health?.mode);
 const fmtK = (n) => (n ? (n >= 1000 ? (n / 1000).toFixed(1) + "K" : String(n)) : "0");
 const pct = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
 
@@ -38,9 +56,12 @@ const views = ["tailor", "bank", "history", "settings"];
 $$("header nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
 function show(view) {
   if (!views.includes(view)) view = "tailor";
+  document.body.classList.remove("setup");
+  $("#setup").hidden = $("#stepsNav").hidden = true;
   $$("header nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.view === view));
   $$(".view").forEach((v) => (v.hidden = v.id !== "view-" + view));
   history.replaceState(null, "", "#" + view);
+  if (view === "tailor") Start.render();
   if (view === "bank") Bank.open();
   if (view === "history") loadHistory();
   if (view === "settings") Settings.open();
@@ -52,14 +73,62 @@ let health = null;
 async function loadHealth() {
   try {
     health = await api("/api/health");
-    const label = { "claude-code": `Claude Code · ${health.model}`, api: `Claude API · ${health.model}`, offline: "Offline matcher" }[health.mode] || "Offline matcher";
-    const cls = health.problem ? "warn" : "ok";
-    $("#status").innerHTML = `<span class="dot ${cls}"></span><span>${esc(label)}</span>` +
-      (health.problem ? `<span style="color:var(--warn)">· ${esc(health.problem)}</span>` : "");
+    const label = { "claude-code": "Ranking with Claude Code", api: "Ranking with Claude", local: "Matching on this computer" }[health.mode] || "Matching by keywords";
+    $("#status").innerHTML = `<span class="dot ${health.problem ? "warn" : "ok"}"></span><span>${esc(health.problem || label)}</span>`;
+    $$("[data-ai]").forEach((el) => (el.hidden = !usesAI()));
   } catch {
-    $("#status").innerHTML = `<span class="dot bad"></span><span>Server not reachable</span>`;
+    $("#status").innerHTML = `<span class="dot bad"></span><span>Resumax isn't running. Start it again, then reload.</span>`;
   }
 }
+
+// ---------------------------------------------------------------- getting started
+const EXAMPLE_POSTING = `Software Engineering Intern (Summer 2027)
+Cedar & Finch, Toronto
+
+About the role
+You'll join a small team that builds the ordering platform behind 400 independent bookshops.
+
+Responsibilities
+- Build and improve REST APIs in Python that serve our web and mobile apps
+- Write automated tests and review code with other engineers
+- Find and fix slow database queries
+- Work with designers to ship features in React
+
+Requirements
+- Working toward a degree in computer science, engineering or a related field
+- Experience with Python and SQL
+- Comfortable with Git and Linux
+- Clear written communication
+
+Nice to have
+- TypeScript, Docker or AWS
+- Experience with data analysis or machine learning`;
+
+const Start = {
+  info: null,
+  async load() { this.info = await api("/api/setup"); return this.info; },
+  async render() {
+    let i;
+    try { i = await this.load(); } catch { return; }
+    $("#sampleBar").hidden = !i.sample;
+    const todo = !i.paired || !i.resumes;
+    $("#start").hidden = !todo;
+    if (!todo) return;
+    const li = (done, text) => `<li class="${done ? "done" : ""}"><span class="tick" aria-hidden="true">${done ? "✓" : ""}</span>${text}</li>`;
+    $("#start").innerHTML = `<h2>${i.resumes ? "One thing left" : "You're nearly there"}</h2><ul>
+      ${li(true, i.sample ? "Sample experience loaded" : "Experience added")}
+      ${li(!!i.resumes, i.resumes ? "First resume made" : '<button type="button" data-do="practice">Make a practice resume</button>')}
+      ${li(i.paired, i.paired ? "Chrome connected" : '<button type="button" data-do="chrome">Connect Chrome</button>')}</ul>`;
+  },
+};
+$("#start").addEventListener("click", (e) => {
+  const what = e.target.dataset?.do;
+  if (what === "practice") { useExample(); startJob(); }
+  if (what === "chrome") Setup.open("chrome");
+});
+function useExample() { $("#jd").value = EXAMPLE_POSTING; $("#company").value = "Cedar & Finch"; $("#role").value = "Software Engineering Intern"; }
+$("#trySample").addEventListener("click", () => { useExample(); $("#go").focus(); });
+$("#leaveSample").addEventListener("click", () => Setup.open("start"));
 
 // ---------------------------------------------------------------- tailor
 const STATE_LABEL = { queued: "Waiting", analyzing: "Reading the posting", matching: "Matching your experience", selecting: "Choosing content",
@@ -88,7 +157,7 @@ async function startJob(extra = {}) {
   if (currentJob) return;
   $("#err").textContent = "";
   const body = formBody(extra);
-  if (body.jd.trim().length < 50) { $("#err").textContent = "Paste the full job description first."; return; }
+  if (body.jd.trim().length < 50) { $("#err").textContent = "Paste the whole job posting first, or use the example."; return; }
   setBusy(true);
   try {
     const job = await api("/api/jobs", { method: "POST", body: JSON.stringify(body) });
@@ -111,7 +180,10 @@ function jobError(job) {
   if (job.state === "cancelled") return "Cancelled.";
   const e = job.error || {};
   let msg = e.message || "Failed.";
-  if (e.code === "low_confidence") msg += "\nIf this really is the full posting, press Make resume again with Shift held.";
+  if (e.code === "low_confidence") setTimeout(() => {
+    $("#err").insertAdjacentHTML("beforeend", '<br><button class="quiet" type="button" id="forceIt" style="margin-top:8px">It is the full posting. Make it anyway</button>');
+    $("#forceIt")?.addEventListener("click", () => startJob({ force_text: true }));
+  });
   if (e.errors?.length) msg += "\n" + e.errors.slice(0, 5).map((x) => `• ${x.path}: ${x.message}`).join("\n");
   return msg;
 }
@@ -133,7 +205,7 @@ async function follow(job) {
     await sleep(700);
     job = await api(`/api/jobs/${job.id}`);
   }
-  if (job.state === "completed") showRun(await loadRun(job));
+  if (job.state === "completed") { $("#progress").hidden = true; showRun(await loadRun(job)); Start.render(); }
   else if (job.state === "failed") $("#err").textContent = jobError(job);
 }
 
@@ -145,7 +217,7 @@ async function startCompare() {
   if (currentJob) return;
   $("#err").textContent = "";
   const body = formBody();
-  if (body.jd.trim().length < 50) { $("#err").textContent = "Paste the full job description first."; return; }
+  if (body.jd.trim().length < 50) { $("#err").textContent = "Paste the whole job posting first, or use the example."; return; }
   setBusy(true);
   currentJob = "compare";
   try {
@@ -182,8 +254,8 @@ function renderPair(a, b) {
 }
 
 function variantLabel(run) {
-  if (run.variant === "matcher") return "Built-in matcher";
-  return run.mode === "offline" ? "Claude (not used: fell back to the matcher)" : "Ranked by Claude";
+  if (run.variant === "matcher") return "Built-in matching";
+  return ["offline", "local"].includes(run.mode) ? "Claude wasn't used (built-in matching instead)" : "Ranked by Claude";
 }
 
 function showCompare() {
@@ -210,8 +282,8 @@ function showCompare() {
   };
   $("#proof").innerHTML = `
     <div class="proof-bar"><h2>Which version is better?</h2>
-      <span class="hint">${picked ? "Pick saved." : "One was ranked by Claude, one by the built-in matcher. You'll see which after you pick."}</span></div>
-    ${same ? `<p class="hint" style="color:var(--warn)">Both versions printed the same bullets and skills, so there's little to choose between.</p>` : ""}
+      <span class="hint">${picked ? "Pick saved." : "One was ranked by Claude, one by the built-in matching. You'll see which after you pick."}</span></div>
+    ${same ? `<p class="hint" style="color:var(--warn)">Both versions chose the same points and skills, so there's little to choose between.</p>` : ""}
     <div class="card pickbar">
       <span class="why" role="group" aria-label="What made the difference">What made the difference?
         ${REASONS.map(([id, label]) => `<button type="button" data-why="${id}" aria-pressed="${!!picked?.reasons.includes(id)}" ${picked ? "disabled" : ""}>${label}</button>`).join("")}</span>
@@ -238,8 +310,6 @@ function showCompare() {
   $$("#proof [data-details]").forEach((btn) => btn.addEventListener("click", () =>
     showRun(compare[btn.dataset.details], { back: true })));
 }
-// Shift+click = go ahead even if the posting looks incomplete
-$("#go").addEventListener("click", (e) => { if (e.shiftKey) { e.preventDefault(); startJob({ force_text: true }); } });
 
 function renderSteps(job) {
   const rows = [];
@@ -260,38 +330,38 @@ function showRun(run, opts = {}) {
   const st = run.stats || {};
   const v = run.validation || {};
   const pdf = `/api/pdf/${encodeURIComponent(run.id)}`;
-  const tokens = (st.input_tokens || 0) + (st.output_tokens || 0);
   const warn = (run.warnings || []).map((w) => `<p class="hint" style="color:var(--warn)">${esc(w)}</p>`).join("");
+  const needs = [...new Set([...(sc.evidenced_in_bullets || []), ...(sc.covered || [])])];
+  const ai = st.llm_requests || st.llm_cached;
   $("#proof").innerHTML = `
     <div class="proof-bar">
       <h2>${esc(run.filename)}</h2>
-      <span class="chip ${v.one_page ? "ok" : "bad"}">${v.one_page ? "1 page" : (v.pages || "?") + " pages"}</span>
-      <span class="chip">${run.mode === "offline" ? "Built-in matcher" : "Ranked by Claude"}</span>
+      ${v.one_page ? "" : `<span class="chip bad">${v.pages || "?"} pages</span>`}
       <div class="actions">
-        ${opts.back && compare ? '<button class="quiet" type="button" id="backAB">← Both versions</button>' : ""}
-        <a class="quiet" href="${pdf}" target="_blank" rel="noopener">Open</a>
+        ${opts.back && compare ? '<button class="quiet" type="button" id="backAB">Back to both versions</button>' : ""}
+        <button class="ghost" type="button" id="regen">Make again</button>
         <a class="quiet" href="/api/overleaf/${encodeURIComponent(run.id)}" target="_blank" rel="noopener">Edit in Overleaf</a>
-        <button class="quiet" type="button" id="regen">Regenerate</button>
+        <a class="quiet" href="${pdf}" target="_blank" rel="noopener">Open</a>
         <a class="primary" href="${pdf}?download=true" download="${esc(run.filename)}">Download PDF</a>
       </div>
     </div>
     ${warn}
-    <iframe class="pdf" title="Resume preview" src="${pdf}#view=FitH"></iframe>
+    <iframe class="pdf" title="Your resume" src="${pdf}#view=FitH&toolbar=0&navpanes=0"></iframe>
     <div class="score">
-      <div class="card"><b>${pct(sc.supported_coverage)}</b><span>of the job's needs you can show, shown</span></div>
-      <div class="card"><b>${pct(sc.coverage)}</b><span>of all listed needs covered</span></div>
-      <div class="card"><b>${pct(sc.quantified)}</b><span>bullets with a measured result</span></div>
-      <div class="card"><b>${sc.rephrased ?? 0}</b><span>reworded (${sc.rephrase_rejected ?? 0} rejected)</span></div>
-      <div class="card"><b>${st.compiles ?? "–"}</b><span>LaTeX compiles</span></div>
-      <div class="card"><b>${st.seconds ?? "–"}s</b><span>${st.llm_requests ? `${st.llm_requests} Claude call${st.llm_requests > 1 ? "s" : ""}: ${fmtK(st.input_tokens)} in / ${fmtK(st.output_tokens)} out tokens${st.est_cost_usd ? ` (≈$${st.est_cost_usd.toFixed(4)} at API prices, not billed)` : ""}${st.llm_cached ? " · cached" : ""}` : st.llm_cached ? "answer reused from cache: no new usage" : "no Claude usage"}</span></div>
-      <div class="card"><b>${(sc.short_last_lines || []).length}</b><span>bullets with a short last line${(sc.short_last_lines || []).length ? " (fix in the bank)" : ""}</span></div>
+      <div class="card"><b>${pct(sc.supported_coverage)}</b><span>of what the job asks for and you've done is on the page</span></div>
+      <div class="card"><b>${pct(sc.quantified)}</b><span>of your points include a number</span></div>
+      <div class="card"><b>${sc.bullets ?? "–"}</b><span>points chosen, ${esc(rankedBy(run.mode).toLowerCase().replace("claude", "Claude"))}</span></div>
     </div>
-    <div>
-      ${(sc.evidenced_in_bullets || []).map((s) => `<span class="chip ok">${esc(s)}</span>`).join("")}
-      ${(sc.covered || []).filter((s) => !(sc.evidenced_in_bullets || []).includes(s)).map((s) => `<span class="chip" title="Shown in skills or item headings">${esc(s)}</span>`).join("")}
-      ${(sc.unsupported || []).map((s) => `<span class="chip bad" title="Your bank has no evidence for this, so it wasn't added">${esc(s)} (not in bank)</span>`).join("")}
+    <div class="needs">
+      ${needs.map((x) => `<span class="chip ok">${esc(x)}</span>`).join("")}
+      ${(sc.unsupported || []).map((x) => `<span class="chip" title="The job asks for this, but your experience doesn't mention it, so it was left out.">${esc(x)}: not found in your experience</span>`).join("")}
     </div>
-    ${provenanceHtml(run)}`;
+    ${provenanceHtml(run)}
+    <details style="margin-top:14px"><summary>Technical details</summary><p class="hint" style="margin-top:8px">
+      ${st.seconds ?? "–"} s, ${st.compiles ?? "–"} PDF build${st.compiles === 1 ? "" : "s"}, ${pct(sc.coverage)} of everything the job lists.
+      ${sc.rephrased ? `${sc.rephrased} reworded, ${sc.rephrase_rejected ?? 0} rejected.` : ""}
+      ${st.llm_requests ? `${st.llm_requests} Claude call: ${fmtK(st.input_tokens)} tokens in, ${fmtK(st.output_tokens)} out${st.est_cost_usd && run.mode === "api" ? `, about $${st.est_cost_usd.toFixed(4)}` : ""}.` : ai ? "Claude's earlier answer was reused, so nothing new was used." : "No AI service was used."}
+      ${(sc.short_last_lines || []).length ? `${sc.short_last_lines.length} point(s) end in a short line.` : ""}</p></details>`;
   $("#backAB")?.addEventListener("click", () => showCompare());
   $("#proof .prov").addEventListener("click", (e) => {
     const out = e.target.dataset?.swap;
@@ -325,11 +395,11 @@ async function openSwap(run, out, li) {
   const item = (run.provenance || []).find((p) => p.bullet_id === out)?.item_id;
   // another wording of a different printed bullet would just reword that one: only offer it on that bullet
   const rows = (options[item] || []).filter((r) => !r.same_as || r.same_as === out);
-  if (!rows.length) { box.innerHTML = '<span class="hint">No other bullets in this item to swap in.</span>'; return; }
-  box.innerHTML = `<select aria-label="Bullet to use instead">${rows.map((r) =>
+  if (!rows.length) { box.innerHTML = '<span class="hint">There are no other points here to swap in.</span>'; return; }
+  box.innerHTML = `<select aria-label="Point to use instead">${rows.map((r) =>
       `<option value="${esc(r.id)}" ${r.blocked ? "disabled" : ""}>${r.same_as ? "Other wording: " : ""}${esc(r.text.slice(0, 140))}${r.blocked ? " (short last line: never printed)" : ""}</option>`).join("")}</select>
     <button class="quiet" type="button">Use this</button>
-    <span class="hint">Rebuilds the resume and saves your choice as a pick.</span>`;
+    <span class="hint">Rebuilds the resume and remembers your choice.</span>`;
   const sel = box.querySelector("select");
   const firstOk = rows.find((r) => !r.blocked);
   if (firstOk) sel.value = firstOk.id;
@@ -362,7 +432,7 @@ async function openReplace(run, out, itemEl) {
   box.innerHTML = `<select aria-label="Replace with">
       ${usable.length ? '<option value="any">Best fit for this job (let it choose)</option>' : ""}
       ${rows.map((u) =>
-      `<option value="${esc(u.id)}" ${u.blocked ? "disabled" : ""}>${esc(u.title)}${u.org ? ", " + esc(u.org) : ""} (${u.bullets} bullet${u.bullets === 1 ? "" : "s"})${u.blocked ? ": short last lines, can't print" : ""}</option>`).join("")}</select>
+      `<option value="${esc(u.id)}" ${u.blocked ? "disabled" : ""}>${esc(u.title)}${u.org ? ", " + esc(u.org) : ""} (${u.bullets} point${u.bullets === 1 ? "" : "s"})${u.blocked ? ": short last lines, can't print" : ""}</option>`).join("")}</select>
     <button class="quiet" type="button">Replace and rebuild</button>
     <span class="hint">Your choice is saved as a pick.</span>`;
   const sel = box.querySelector("select");
@@ -387,14 +457,14 @@ function provenanceHtml(run) {
   for (const p of prov) { if (!byItem.has(p.item_id)) byItem.set(p.item_id, []); byItem.get(p.item_id).push(p); }
   const titles = Object.fromEntries((Bank.data ? [...Bank.data.experiences, ...Bank.data.projects] : []).map((i) => [i.id, i.title + (i.org ? ", " + i.org : "")]));
   const items = [...byItem.entries()].map(([id, rows]) => `
-    <div class="item"><h4>${esc(titles[id] || id)}<button class="ghost swap" type="button" data-replace="${esc(id)}" title="Replace this whole item with another from the same section">Replace</button><button class="ghost swap" type="button" data-remove="${esc(id)}" title="Leave this item off; the space goes to whatever fits best">Remove</button></h4><ul>${rows.map((p) => `
-      <li>${esc(p.rephrased ? p.text.replace(/\*\*/g, "") : p.source)}<button class="ghost swap" type="button" data-swap="${esc(p.bullet_id)}" title="Replace this with another bullet from the same item">Swap</button><span class="tag">${p.rephrased ? "reworded · checked" : "your wording"} · ${esc(p.bullet_id)}${p.lines ? ` · ${p.lines} line${p.lines > 1 ? "s" : ""}` : ""}</span>${p.short_last_line ? `<span class="chip warn">last line ${Math.round(p.last_fill * 100)}% full</span>` : ""}
+    <div class="item card"><h4><span>${esc(titles[id] || id)}</span><button class="ghost swap" type="button" data-replace="${esc(id)}" title="Replace this whole item with another from the same section">Replace</button><button class="ghost swap" type="button" data-remove="${esc(id)}" title="Leave this item off; the space goes to whatever fits best">Remove</button></h4><ul>${rows.map((p) => `
+      <li>${esc(p.rephrased ? p.text.replace(/\*\*/g, "") : p.source)}<button class="ghost swap" type="button" data-swap="${esc(p.bullet_id)}" title="Use a different point instead">Swap</button>${p.rephrased ? '<span class="tag">reworded and checked</span>' : ""}${p.short_last_line ? `<span class="chip warn">last line ${Math.round(p.last_fill * 100)}% full</span>` : ""}
       ${p.rephrased ? `<div class="rej">Original: ${esc(p.source)}</div>` : ""}
       ${p.rejected ? `<div class="rej">Rejected rewording: “${esc(p.rejected_text)}” (${esc((p.reasons || []).join("; "))})</div>` : ""}</li>`).join("")}</ul></div>`).join("");
-  const req = (run.analysis?.requirements || []).slice(0, 12).map((r) => `<span class="chip">${esc(r.skill)} · ${esc(r.section)}</span>`).join("");
-  return `<div class="prov"><h3>What's on the page</h3>${items}
+  const req = (run.analysis?.requirements || []).slice(0, 12).map((r) => `<span class="chip">${esc(r.skill)} (${esc(r.section)})</span>`).join("");
+  return `<div class="prov"><h3>What's on the page, and how to change it</h3>${items}
     <details><summary>How the posting was read</summary>
-      <p class="hint">Role type: ${esc((run.analysis?.primary_roles || []).join(", "))} · text confidence ${pct(run.analysis?.quality?.confidence)}</p>${req}
+      <p class="hint" style="margin:8px 0">Kind of role: ${esc((run.analysis?.primary_roles || []).join(", ") || "general")}. What it asks for, most important first:</p>${req}
     </details></div>`;
 }
 
@@ -402,24 +472,24 @@ function provenanceHtml(run) {
 async function loadUsage() {
   try {
     const u = await api("/api/usage");
-    const row = (k, label) => { const x = u[k]; return `<div class="card"><b>${x.resumes}</b><span>${label}: ${x.claude_calls} Claude call${x.claude_calls === 1 ? "" : "s"}, ${fmtK(x.input_tokens)} in / ${fmtK(x.output_tokens)} out${x.est_cost_usd ? `, ≈$${x.est_cost_usd.toFixed(3)} API-equivalent` : ""}</span></div>`; };
-    $("#usage").innerHTML = row("today", "today") + row("7d", "last 7 days") + row("30d", "last 30 days") +
-      `<div class="card"><b>${fmtK(u.all.per_resume.input_tokens + u.all.per_resume.output_tokens)}</b><span>tokens per resume on average (${u.all.per_resume.claude_calls} calls)</span></div>`;
+    $("#usageBox").hidden = !u.all.claude_calls;
+    const row = (k, label) => { const x = u[k]; return `<div class="card"><b>${x.claude_calls}</b><span>Claude call${x.claude_calls === 1 ? "" : "s"} ${label}: ${fmtK(x.input_tokens)} tokens in, ${fmtK(x.output_tokens)} out${x.est_cost_usd ? `, about $${x.est_cost_usd.toFixed(3)} at API prices` : ""}</span></div>`; };
+    $("#usage").innerHTML = row("today", "today") + row("7d", "in the last 7 days") + row("30d", "in the last 30 days");
   } catch { $("#usage").innerHTML = ""; }
 }
 async function loadHistory() {
   loadUsage();
   let runs = [];
-  try { runs = await api("/api/history"); } catch (e) { $("#hist").innerHTML = `<tr><td colspan="7" class="error">${esc(e.message)}</td></tr>`; return; }
+  try { runs = await api("/api/history"); } catch (e) { $("#hist").innerHTML = `<tr><td colspan="6" class="error">${esc(e.message)}</td></tr>`; return; }
+  const when = (t) => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) + `<div class="hint">${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</div>`; };
   $("#hist").innerHTML = runs.length ? runs.map((r) => `
     <tr>
-      <td>${esc((r.created || "").replace("T", " ").slice(0, 16))}<div class="hint">${r.mode === "offline" ? "Built-in" : "Claude"}${r.seconds ? ` · ${r.seconds}s` : ""}</div></td>
+      <td>${when(r.created)}</td>
       <td>${esc(r.company)}</td><td>${esc(r.role)}</td>
-      <td>${pct(r.coverage)}</td>
-      <td>${r.one_page === false ? '<span class="chip bad">over</span>' : r.one_page ? '<span class="chip ok">1 page</span>' : ""}</td>
+      <td>${pct(r.coverage)}${r.one_page === false ? ' <span class="chip bad">over one page</span>' : ""}</td>
       <td><a href="#" data-run="${esc(r.id)}">${esc(r.filename)}</a></td>
       <td>${/^https?:\/\//.test(r.url || "") ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Posting</a>` : ""}</td>
-    </tr>`).join("") : `<tr><td colspan="7" class="hint">No resumes yet. Make one here or with the extension.</td></tr>`;
+    </tr>`).join("") : `<tr><td colspan="6" class="hint">Nothing here yet. Resumes you make on this page or from Chrome are listed here.</td></tr>`;
 }
 $("#hist").addEventListener("click", async (e) => {
   const id = e.target.dataset?.run;
@@ -439,7 +509,7 @@ const KINDS = { experiences: ["internship", "work", "research", "team", "leaders
                 projects: ["project", "school", "hackathon", "other"] };
 
 const Bank = {
-  data: null, version: null, dirty: false, mode: "cards", errors: [], open_: new WeakSet(), timer: null,
+  data: null, version: null, dirty: false, mode: "cards", errors: [], open_: new WeakSet(), more: new WeakSet(), timer: null,
 
   async load() {
     const r = await api("/api/bank.json");
@@ -470,7 +540,7 @@ const Bank = {
     }
     const short = lines > 1 && last < minFill;
     const len = plain(b.text).length;
-    return `<span class="chip ${short ? "warn" : ""}" title="${len} characters; about ${L.chars_per_line} fit on one line">${label}${lines} line${lines > 1 ? "s" : ""}${lines > 1 ? `, last ${Math.round(last * 100)}% full` : ` (${Math.round(last * 100)}%)`}${short ? " · short last line" : ""}</span>`;
+    return `<span class="chip ${short ? "warn" : ""}" title="${len} characters; about ${L.chars_per_line} fit on one line">${label ? "about " : ""}${lines} line${lines > 1 ? "s" : ""}${short ? ": short last line" : ""}</span>`;
   },
   isShort(b) { return /short last line/.test(this.fitHtml(b)); },
   async open() {
@@ -512,7 +582,8 @@ const Bank = {
       }
       this.errors = [];
       this.showErrors();
-      this.setDirty(false, "Saved. The next resume uses this version.");
+      this.setDirty(false, "Saved. Your next resume uses this.");
+      if (Start.info?.sample) Start.render();
       this.loadLines().then(() => this.render());
     } catch (e) {
       this.errors = e.errors || [];
@@ -562,30 +633,39 @@ const Bank = {
     if (this.mode !== "cards" || !this.data) return;
     const d = this.data;
     const p = d.profile || {};
+    const edu = d.education ||= [], links = (d.profile ||= {}).links ||= [];
     $("#editor").innerHTML = `
-      <div class="sec-title">Profile</div>
       <div class="card item" data-kind="profile">
-        <div class="head" data-toggle><span class="t">${esc(p.first_name)} ${esc(p.last_name)}</span><span class="o">${esc(p.email)}</span></div>
+        <div class="head" data-toggle><span aria-hidden="true">${this.open_.has(p) ? "▾" : "▸"}</span><span class="t">${esc(p.first_name)} ${esc(p.last_name)}</span><span class="o">${esc([p.email, p.phone].filter(Boolean).join(", "))}</span></div>
         <div class="body" ${this.open_.has(p) ? "" : "hidden"}>
           <div class="grid">
             ${field("profile.first_name", "First name", p.first_name)}${field("profile.last_name", "Last name", p.last_name)}
             ${field("profile.email", "Email", p.email)}${field("profile.phone", "Phone", p.phone)}
           </div>
-          <p class="hint">Education and header links are edited on the YAML tab.</p>
+          ${links.map((l, i) => `<div class="grid">
+            ${field(`profile.links.${i}.label`, "Link text", l.label)}${field(`profile.links.${i}.url`, "Web address", l.url, "w2")}
+            <div style="align-self:end"><button class="ghost danger" data-del="profile.links.${i}" type="button">Remove link</button></div></div>`).join("")}
+          <div><button class="quiet" data-add="links" type="button">Add a link</button></div>
         </div>
       </div>
-      <div class="sec-title">Experience <button class="ghost" data-add="experiences" type="button">+ Add</button></div>
+      <div class="sec-title">Experience <button class="quiet" data-add="experiences" type="button">Add</button></div>
       ${d.experiences.map((it, i) => this.itemHtml("experiences", it, i)).join("")}
-      <div class="sec-title">Projects <button class="ghost" data-add="projects" type="button">+ Add</button></div>
+      <div class="sec-title">Projects <button class="quiet" data-add="projects" type="button">Add</button></div>
       ${d.projects.map((it, i) => this.itemHtml("projects", it, i)).join("")}
-      <div class="sec-title">Skills <button class="ghost" data-add="skills" type="button">+ Add group</button></div>
+      <div class="sec-title">Education <button class="quiet" data-add="education" type="button">Add</button></div>
+      ${edu.map((e, i) => `<div class="card panel stack" style="margin:0"><div class="grid">
+          ${field(`education.${i}.school`, "School", e.school, "w2")}${field(`education.${i}.location`, "Location", e.location, "w2")}
+          ${field(`education.${i}.degree`, "Degree", e.degree, "w2")}${field(`education.${i}.dates`, "Dates", friendly(e.dates))}
+          <div style="align-self:end"><button class="ghost danger" data-del="education.${i}" type="button">Remove</button></div>
+          <label class="w4">Extra lines, one per row (GPA, awards, courses)<textarea rows="3" data-path="education.${i}.bullets" data-type="lines">${esc((e.bullets || []).map(friendly).join("\n"))}</textarea></label></div></div>`).join("")}
+      <div class="sec-title">Skills <button class="quiet" data-add="skills" type="button">Add a group</button></div>
       <div class="card panel">${d.skills.map((g, i) => `
-        <div class="grid" style="margin-bottom:6px">
-          ${field(`skills.${i}.category`, "Category", g.category)}
-          <label class="w2">Items (comma separated)<input data-path="skills.${i}.items" data-type="list" value="${esc((g.items || []).join(", "))}"></label>
+        <div class="grid" style="margin-bottom:10px">
+          ${field(`skills.${i}.category`, "Group", g.category)}
+          <label class="w2">Skills, separated by commas<input data-path="skills.${i}.items" data-type="list" value="${esc((g.items || []).join(", "))}"></label>
           <div style="align-self:end"><button class="ghost danger" data-del="skills.${i}" type="button">Remove</button></div>
         </div>`).join("")}
-        <p class="hint">Only skills you list here (or that your bullets prove) can appear on the skills line.</p>
+        <p class="hint">Only skills listed here can appear on your skills line. The ones a job asks for go first.</p>
       </div>`;
     this.applyFilter();
     this.showErrors();
@@ -602,8 +682,8 @@ const Bank = {
       <div class="head" data-toggle>
         <span aria-hidden="true">${open ? "▾" : "▸"}</span>
         <span class="t">${esc(it.title || "Untitled")}</span><span class="o">${esc(it.org || it.stack || "")}</span>
-        <span class="chip">${esc(it.kind)}</span>${it.pinned ? '<span class="chip ok">pinned</span>' : ""}${it.hidden ? '<span class="chip">hidden</span>' : ""}
-        <span class="chip">${it.bullets.length} bullet${it.bullets.length === 1 ? "" : "s"}</span>
+        ${it.pinned ? '<span class="chip ok">always included</span>' : ""}${it.hidden ? '<span class="chip">never included</span>' : ""}
+        <span class="chip">${it.bullets.length} point${it.bullets.length === 1 ? "" : "s"}</span>
         <span class="tools">
           <button class="ghost" data-move="${base}" data-dir="-1" title="Move up" aria-label="Move up" type="button">↑</button>
           <button class="ghost" data-move="${base}" data-dir="1" title="Move down" aria-label="Move down" type="button">↓</button>
@@ -618,18 +698,20 @@ const Bank = {
           <label>Kind<select data-path="${base}.kind">${KINDS[sec].concat(KINDS[sec].includes(it.kind) ? [] : [it.kind]).map((k) => `<option ${k === it.kind ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
           ${field(base + ".dates", "Dates", it.dates)}
           ${field(base + ".location", "Location", it.location)}
-          ${field(base + ".url", "Link", it.url)}
-          ${field(base + ".id", "Id", it.id)}
-          <label class="w2">Tags (comma separated)<input data-path="${base}.tags" data-type="list" value="${esc((it.tags || []).join(", "))}"></label>
-          <label class="w2">Same work as (only one is used)<input data-path="${base}.overlaps" data-type="list" list="itemIds" value="${esc((it.overlaps || []).join(", "))}" placeholder="${esc(others.slice(0, 2).join(", "))}"></label>
-          <label class="w4">Private notes (context the fact checker may use; never printed)<textarea rows="2" data-path="${base}.notes">${esc(it.notes)}</textarea></label>
+          ${field(base + ".url", "Link", it.url, "w2")}
         </div>
-        <div style="display:flex;gap:14px">
+        ${it.bullets.map((b, j) => this.bulletHtml(base, b, j, bulletIds)).join("")}
+        <div><button class="quiet" data-addbullet="${base}" type="button">Add a point</button></div>
+        <div class="actions" style="gap:18px">
           <label class="inline"><input type="checkbox" data-path="${base}.pinned" data-type="bool" ${it.pinned ? "checked" : ""}> Always include</label>
           <label class="inline"><input type="checkbox" data-path="${base}.hidden" data-type="bool" ${it.hidden ? "checked" : ""}> Never include</label>
         </div>
-        ${it.bullets.map((b, j) => this.bulletHtml(base, b, j, bulletIds)).join("")}
-        <div><button class="quiet" data-addbullet="${base}" type="button">+ Add bullet</button></div>
+        <details ${this.more.has(it) ? "open" : ""} data-more="${base}"><summary>More options</summary><div class="grid" style="margin-top:12px">
+          <label class="w2">Topics that help matching (separated by commas)<input data-path="${base}.tags" data-type="list" value="${esc((it.tags || []).join(", "))}"></label>
+          <label class="w2">Same work as another entry (only one is used)<input data-path="${base}.overlaps" data-type="list" list="itemIds" value="${esc((it.overlaps || []).join(", "))}" placeholder="${esc(others.slice(0, 2).join(", "))}"></label>
+          <label class="w4">Private notes (never printed)<textarea rows="2" data-path="${base}.notes">${esc(it.notes)}</textarea></label>
+          ${field(base + ".id", "Short name used in files", it.id, "w2")}
+        </div></details>
       </div>
     </div>`;
   },
@@ -639,21 +721,24 @@ const Bank = {
     const latex = this.data.settings?.latex_bullets;
     return `
       <div class="bullet ${b.alt_of ? "alt" : ""}">
-        <textarea data-path="${bp}.text" aria-label="Bullet text" spellcheck="true">${esc(b.text)}</textarea>
+        <textarea data-path="${bp}.text" aria-label="Point ${j + 1}" spellcheck="true" placeholder="What did you do, how, and what changed because of it?">${esc(latex ? friendly(b.text) : b.text)}</textarea>
         <div class="side">
           <button class="ghost" data-move="${bp}" data-dir="-1" aria-label="Move up" type="button">↑</button>
           <button class="ghost" data-move="${bp}" data-dir="1" aria-label="Move down" type="button">↓</button>
-          <button class="ghost danger" data-del="${bp}" aria-label="Delete bullet" type="button">✕</button>
+          <button class="ghost danger" data-del="${bp}" aria-label="Delete this point" type="button">✕</button>
         </div>
-        ${latex ? `<div class="preview">${esc(plain(b.text))}</div>` : ""}
-        <div class="meta">
-          <label>Id<input data-path="${bp}.id" value="${esc(b.id)}"></label>
-          <label>Other wording of<select data-path="${bp}.alt_of" data-type="nullable"><option value="">(none)</option>${ids.filter((x) => x !== b.id).map((x) => `<option ${x === b.alt_of ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
-          <label>Extra skills<input data-path="${bp}.skills" data-type="list" value="${esc((b.skills || []).join(", "))}" placeholder="auto-detected"></label>
+        <div class="under">
           <span class="fit" data-fit="${bp}">${this.fitHtml(b)}</span>
-          <label class="inline"><input type="checkbox" data-path="${bp}.pinned" data-type="bool" ${b.pinned ? "checked" : ""}> Always</label>
-          <label class="inline" title="Intro point: shown first whenever this item is on the resume"><input type="checkbox" data-path="${bp}.lead" data-type="bool" ${b.lead ? "checked" : ""}> Lead</label>
-          <label class="inline"><input type="checkbox" data-path="${bp}.hidden" data-type="bool" ${b.hidden ? "checked" : ""}> Never</label>
+          ${b.lead ? '<span class="chip">opening point</span>' : ""}${b.pinned ? '<span class="chip ok">always used</span>' : ""}${b.hidden ? '<span class="chip">never used</span>' : ""}${b.alt_of ? '<span class="chip">another wording</span>' : ""}
+          <details ${this.more.has(b) ? "open" : ""} data-more="${bp}"><summary>Options</summary>
+            <div class="meta">
+              <label class="inline"><input type="checkbox" data-path="${bp}.lead" data-type="bool" ${b.lead ? "checked" : ""}> Opening point (shown first)</label>
+              <label class="inline"><input type="checkbox" data-path="${bp}.pinned" data-type="bool" ${b.pinned ? "checked" : ""}> Always use</label>
+              <label class="inline"><input type="checkbox" data-path="${bp}.hidden" data-type="bool" ${b.hidden ? "checked" : ""}> Never use</label>
+              <label>Another wording of<select data-path="${bp}.alt_of" data-type="nullable"><option value="">(none)</option>${ids.filter((x) => x !== b.id).map((x) => `<option ${x === b.alt_of ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
+              <label>Extra skills it shows<input data-path="${bp}.skills" data-type="list" value="${esc((b.skills || []).join(", "))}" placeholder="found automatically"></label>
+              <label>Short name in files<input data-path="${bp}.id" value="${esc(b.id)}"></label>
+            </div></details>
         </div>
       </div>`;
   },
@@ -692,7 +777,7 @@ const Bank = {
   newItem(sec, title = "New " + (sec === "projects" ? "project" : "experience")) {
     const id = this.uniqueId(title);
     return { id, title, kind: sec === "projects" ? "project" : "work", org: "", dates: "", stack: "",
-             bullets: [{ id: this.uniqueId(id + "-1"), text: "Describe one accomplishment with a measurable result." }] };
+             bullets: [{ id: this.uniqueId(id + "-1"), text: "" }] };
   },
 };
 
@@ -709,16 +794,21 @@ $("#editor").addEventListener("input", (e) => {
   if (t === "bool") v = el.checked;
   else if (t === "list") v = v.split(",").map((s) => s.trim()).filter(Boolean);
   else if (t === "nullable") v = v || null;
+  else if (t === "lines") v = v.split("\n").map((x) => unfriendly(x.trim())).filter(Boolean);
+  else if (path.endsWith(".text") && Bank.data.settings?.latex_bullets) v = unfriendly(v);
   Bank.set(path, v);
   if (path.endsWith(".text")) {
     const fitEl = document.querySelector(`[data-fit="${CSS.escape(path.slice(0, -5))}"]`);
     if (fitEl) fitEl.innerHTML = Bank.fitHtml(Bank.get(path.slice(0, -5)));
-    const pv = el.parentElement.querySelector(".preview");
-    if (pv) pv.textContent = plain(el.value);
   }
   if (t === "bool" || t === "nullable") Bank.render();
   Bank.changed();
 });
+$("#editor").addEventListener("toggle", (e) => {   // remember open "options" when the list redraws
+  const path = e.target.dataset?.more;
+  const obj = path && Bank.get(path);
+  if (obj) e.target.open ? Bank.more.add(obj) : Bank.more.delete(obj);
+}, true);
 $("#editor").addEventListener("click", (e) => {
   const b = e.target.closest("button, [data-toggle]");
   if (!b) return;
@@ -730,7 +820,9 @@ $("#editor").addEventListener("click", (e) => {
     return Bank.render();
   }
   if (b.dataset.add) {
-    if (b.dataset.add === "skills") D.skills.push({ category: "New group", items: [] });
+    if (b.dataset.add === "skills") D.skills.push({ category: "", items: [] });
+    else if (b.dataset.add === "education") D.education.push({ school: "", degree: "", location: "", dates: "", bullets: [] });
+    else if (b.dataset.add === "links") D.profile.links.push({ label: "", url: "https://", icon: "faGlobe" });
     else { const it = Bank.newItem(b.dataset.add); D[b.dataset.add].push(it); Bank.open_.add(it); }
   } else if (b.dataset.addbullet) {
     const it = Bank.get(b.dataset.addbullet);
@@ -738,7 +830,7 @@ $("#editor").addEventListener("click", (e) => {
   } else if (b.dataset.del) {
     const [list, i] = Bank.parentList(b.dataset.del);
     const target = list[i];
-    if (target.bullets && !confirmInline(b, `Delete “${target.title}” and its ${target.bullets.length} bullets?`)) return;
+    if (target.id && target.bullets && !confirmInline(b, `Delete “${target.title}” and its ${target.bullets.length} points?`)) return;
     list.splice(i, 1);
   } else if (b.dataset.move) {
     const [list, i] = Bank.parentList(b.dataset.move);
@@ -764,7 +856,7 @@ function confirmInline(btn, msg) {
   if (btn.dataset.armed) return true;
   btn.dataset.armed = "1";
   const old = btn.textContent;
-  btn.textContent = "Click again to delete";
+  btn.textContent = "Click again to confirm";
   btn.title = msg;
   setTimeout(() => { btn.textContent = old; delete btn.dataset.armed; }, 3000);
   return false;
@@ -791,10 +883,11 @@ $("#yaml").addEventListener("input", () => Bank.setDirty(true));
 $("#yaml").addEventListener("keydown", (e) => {
   if (e.key === "Tab") { e.preventDefault(); document.execCommand("insertText", false, "  "); }
 });
-$$("#view-bank .bankbar nav button").forEach((b) => b.addEventListener("click", async () => {
-  if (Bank.dirty && !confirmInline(b, "Switching discards unsaved changes")) { $("#saveState").textContent = "Save first, or click again to discard"; return; }
+$$("#bankModes button").forEach((b) => b.addEventListener("click", async () => {
+  if (Bank.dirty && !confirmInline(b, "Switching discards unsaved changes")) { $("#saveState").textContent = "Save first, or click again to discard your changes"; return; }
+  b.closest("details").open = false;
   Bank.mode = b.dataset.mode;
-  $$("#view-bank .bankbar nav button").forEach((x) => x.setAttribute("aria-selected", x === b));
+  $$("#bankModes button").forEach((x) => x.setAttribute("aria-selected", x === b));
   await Bank.load();
   if (Bank.mode === "yaml") $("#yaml").value = await api("/api/bank");
   Bank.render();
@@ -815,10 +908,10 @@ $("#importJson").addEventListener("change", async (e) => {
   e.target.value = "";
   if (!f) return;
   const r = await api("/api/bank/import", { method: "POST", body: JSON.stringify({ text: await f.text() }) });
-  if (!r.ok) { Bank.errors = r.errors; Bank.showErrors("That file isn't a valid bank"); return; }
+  if (!r.ok) { Bank.errors = r.errors; Bank.showErrors("That file isn't a Resumax backup"); return; }
   const n = r.bank.experiences.length + r.bank.projects.length;
-  $("#importPanel").innerHTML = `<div class="card panel"><h3>Replace your bank with ${esc(f.name)}?</h3>
-    <p class="hint">${n} items, ${r.bank.experiences.concat(r.bank.projects).reduce((s, i) => s + i.bullets.length, 0)} bullets. Your current bank is backed up when you save.</p>
+  $("#importPanel").innerHTML = `<div class="card panel"><h3>Replace everything with ${esc(f.name)}?</h3>
+    <p class="hint">${n} items, ${r.bank.experiences.concat(r.bank.projects).reduce((s, i) => s + i.bullets.length, 0)} points. What you have now is backed up when you save.</p>
     <button class="primary" id="impYes" type="button">Load it into the editor</button> <button class="ghost" id="impNo" type="button">Cancel</button></div>`;
   $("#impNo").onclick = () => ($("#importPanel").innerHTML = "");
   $("#impYes").onclick = () => { Bank.data = r.bank; $("#importPanel").innerHTML = ""; Bank.mode = "cards"; Bank.render(); Bank.changed(); };
@@ -847,12 +940,12 @@ function showDrafts(r, name) {
     return { ...d, i, match, bullets: d.bullets.map((t) => ({ t, dupe: known.has(norm(t)) })) };
   });
   $("#importPanel").innerHTML = `<div class="card panel"><h3>Found in ${esc(name)}</h3>
-    <p class="hint">Tick what to add. Bullets already in your bank are unticked. New bullets on an item you already have are added to that item. Nothing is saved until you press Save.</p>
+    <p class="hint">Tick what to add. Points you already have are unticked. Nothing is saved until you press Save.</p>
     ${drafts.map((d) => `<div class="draft"><b>${esc(d.title)}</b> <span class="hint">${esc(d.org || d.stack)} ${esc(d.dates)}</span>
       ${d.match ? `<span class="chip">adds to your “${esc(d.match.title)}”</span>` : `<span class="chip ok">new ${d.section === "projects" ? "project" : "experience"}</span>`}
-      <ul>${d.bullets.map((b, j) => `<li><label><input type="checkbox" data-d="${d.i}" data-b="${j}" ${b.dupe ? "" : "checked"}> <span>${esc(plain(b.t))}${b.dupe ? ' <span class="chip">already in bank</span>' : ""}</span></label></li>`).join("")}</ul></div>`).join("")}
-    ${r.skills?.length ? `<p class="hint">Skills found: ${esc(r.skills.map((s) => s.category + ": " + s.items.join(", ")).join(" · "))}. Add them on the Skills card if you want.</p>` : ""}
-    <button class="primary" id="addDrafts" type="button">Add ticked bullets</button> <button class="ghost" id="dropDrafts" type="button">Cancel</button></div>`;
+      <ul>${d.bullets.map((b, j) => `<li><label><input type="checkbox" data-d="${d.i}" data-b="${j}" ${b.dupe ? "" : "checked"}> <span>${esc(plain(b.t))}${b.dupe ? ' <span class="chip">already added</span>' : ""}</span></label></li>`).join("")}</ul></div>`).join("")}
+    ${r.skills?.length ? `<p class="hint">Skills found: ${esc(r.skills.map((s) => s.category + ": " + s.items.join(", ")).join("; "))}. Add them under Skills if you want them.</p>` : ""}
+    <button class="primary" id="addDrafts" type="button">Add ticked points</button> <button class="ghost" id="dropDrafts" type="button">Cancel</button></div>`;
   $("#dropDrafts").onclick = () => ($("#importPanel").innerHTML = "");
   $("#addDrafts").onclick = () => {
     let added = 0;
@@ -869,11 +962,54 @@ function showDrafts(r, name) {
       for (const t of picked) { it.bullets.push({ id: Bank.uniqueId(it.id + "-" + (it.bullets.length + 1)), text: t }); added++; }
     }
     if (added && !Bank.data.settings?.latex_bullets) Bank.data.settings = { ...(Bank.data.settings || {}), latex_bullets: true };
-    $("#importPanel").innerHTML = `<p class="hint" style="margin-bottom:10px">Added ${added} bullet${added === 1 ? "" : "s"}. Review them, then press Save.</p>`;
+    $("#importPanel").innerHTML = `<p class="hint" style="margin-bottom:10px">Added ${added} point${added === 1 ? "" : "s"}. Check them below, then press Save.</p>`;
     Bank.render();
     Bank.changed();
   };
 }
+
+// ---------------------------------------------------------------- how points are ranked (setup and settings)
+const Engine = {
+  html(info) {
+    const on = info.engine === "offline" ? "local" : info.engine;
+    const opt = (id, title, text, more = "") => `<label class="choice"><input type="radio" name="engine" value="${id}" ${on === id ? "checked" : ""}><b>${title}</b>
+      <span class="hint">${text}</span>${more ? `<span class="more" data-for="${id}" ${on === id ? "" : "hidden"}>${more}</span>` : ""}</label>`;
+    return opt("local", "On this computer", "Free and private. A small matching model compares your points with the posting, and nothing leaves your computer.") +
+      opt("api", "With Claude, using your own API key", "Better at postings that describe the work in plain words. Each resume sends the posting and your 40 closest points to Anthropic, and costs you well under a cent.",
+        `<span class="stack"><span><span class="hint">API key</span><input type="password" id="apiKey" autocomplete="off" spellcheck="false" aria-label="API key" placeholder="${info.key_set ? "Saved. Paste a new one to replace it" : "sk-ant-…"}" style="margin-top:5px"></span>
+          <span class="hint">Create one in the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console</a>. It's kept in a file on this computer.${info.key_set ? ' <button type="button" class="ghost" id="dropKey" style="padding:0 4px;text-decoration:underline">Delete the saved key</button>' : ""}</span></span>`) +
+      (info.personal_engine ? opt("claude-code", "With your own Claude Code", "A personal add-on found in this copy's local folder. It isn't part of Resumax.") : "");
+  },
+  async save() {
+    const engine = $('input[name="engine"]:checked')?.value || "local";
+    const key = $("#apiKey")?.value.trim();
+    const r = await api("/api/engine", { method: "POST", body: JSON.stringify({ engine, ...(engine === "api" && key ? { api_key: key } : {}) }) });
+    await loadHealth();
+    return r;
+  },
+};
+document.addEventListener("change", (e) => {
+  if (e.target.name !== "engine") return;
+  $$("[data-for]").forEach((el) => (el.hidden = el.dataset.for !== e.target.value));
+  if (e.target.value === "api") $("#apiKey")?.focus();
+});
+document.addEventListener("click", async (e) => {
+  if (e.target.id !== "dropKey") return;
+  e.preventDefault();
+  await api("/api/engine", { method: "POST", body: JSON.stringify({ engine: "local", api_key: "" }) });
+  await loadHealth();
+  $("#engineBox").innerHTML = Engine.html(await Start.load());
+  $("#engineMsg").textContent = "Key deleted. Ranking happens on this computer again.";
+});
+$("#saveEngine").addEventListener("click", async () => {
+  const btn = $("#saveEngine");
+  btn.disabled = true;
+  $("#engineMsg").className = "hint";
+  $("#engineMsg").textContent = "Checking…";
+  try { await Engine.save(); $("#engineBox").innerHTML = Engine.html(await Start.load()); $("#engineMsg").textContent = "Saved."; }
+  catch (e) { $("#engineMsg").className = "error"; $("#engineMsg").textContent = e.message; }
+  finally { btn.disabled = false; }
+});
 
 // ---------------------------------------------------------------- settings
 const Settings = {
@@ -888,12 +1024,17 @@ const Settings = {
         if (el.type === "checkbox") el.checked = !!v;
         else el.value = v === undefined ? "" : String(v);
       });
-      $("#pairInfo").textContent = h.paired ? "Paired with your Resume Tailor extension." : "Not paired yet. Open the extension once (click its icon) and it pairs itself.";
+      $("#pairInfo").textContent = h.paired ? "Connected. The Tailor resume button shows up on job postings." : "Not connected yet.";
+      $("#connectChrome").hidden = h.paired;
+      $("#resetPair").hidden = !h.paired;
+      const info = await Start.load();
+      $("#engineBox").innerHTML = Engine.html(info);
+      $("#engineMsg").textContent = "";
     } catch (e) { $("#settingsMsg").textContent = e.message; }
   },
 };
 $("#saveSettings").addEventListener("click", async () => {
-  if (Bank.dirty) { $("#settingsMsg").textContent = "Save or discard your bank edits first."; return; }
+  if (Bank.dirty) { $("#settingsMsg").textContent = "Save or discard your experience edits first."; return; }
   const s = { ...(Bank.data.settings || {}) };
   $$("#settingsForm [data-s]").forEach((el) => {
     const k = el.dataset.s;
@@ -911,21 +1052,30 @@ $("#saveSettings").addEventListener("click", async () => {
 });
 $("#resetPair").addEventListener("click", async () => {
   await api("/api/pair/reset", { method: "POST" });
-  $("#pairInfo").textContent = "Pairing reset. Open the extension to pair it again.";
+  await Settings.open();
+  $("#pairInfo").textContent = "Disconnected. Click the Resumax icon in Chrome to connect it again.";
 });
+$("#connectChrome").addEventListener("click", () => Setup.open("chrome"));
 $("#loadDiag").addEventListener("click", async () => {
+  $("#diag").hidden = false;
   try { $("#diag").textContent = JSON.stringify(await api("/api/diagnostics"), null, 2); }
   catch (e) { $("#diag").textContent = e.message; }
 });
 
 // ---------------------------------------------------------------- start
-(async function init() {
+async function init() {
   loadHealth();
   setInterval(loadHealth, 60000);
-  try { await Bank.load(); $("#rephrase").checked = !!Bank.data.settings?.rephrase; } catch { /* shown on the bank tab */ }
+  let info = null;
+  try { info = await Start.load(); } catch { /* the status line says the server is unreachable */ }
+  if (info && !info.bank) return Setup.open("start");
+  $("#sampleBar").hidden = !info?.sample;
+  try { await Bank.load(); $("#rephrase").checked = !!Bank.data.settings?.rephrase; } catch { /* shown on the Experience tab */ }
   show(location.hash.slice(1) || "tailor");
+  $("#itemIds")?.remove();
   const dl = document.createElement("datalist");
   dl.id = "itemIds";
   dl.innerHTML = Bank.data ? [...Bank.data.experiences, ...Bank.data.projects].map((x) => `<option value="${esc(x.id)}">`).join("") : "";
   document.body.append(dl);
-})();
+}
+document.addEventListener("DOMContentLoaded", init);   // after setup.js has loaded too

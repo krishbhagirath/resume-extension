@@ -1,11 +1,11 @@
 @echo off
-REM Updates Resume Tailor after new files are copied in: stops the background server,
-REM installs any new Python packages, makes a test resume, and starts the server again.
+REM Updates Resumax after you copy in new files: stops it, installs anything new, tests it, and starts it again.
 cd /d "%~dp0"
-echo Stopping the background server...
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -like '*resume-tailor\server\app.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
+echo Stopping Resumax...
+powershell -NoProfile -Command "$me = (Join-Path (Get-Location).Path 'server\app.py'); Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^pythonw?\.exe$' -and $_.CommandLine -and $_.CommandLine.ToLower().Contains($me.ToLower()) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
 call setup.bat quiet || (pause & exit /b 1)
 echo.
-echo Updated. Last step: in Chrome, open chrome://extensions and click the reload
-echo arrow on Resume Tailor, then reload any job tabs you already had open.
+echo Updated. Last step: in Chrome, open chrome://extensions, click the reload arrow on Resumax,
+echo then reload any job pages you already had open.
+if not exist "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\ResumeTailor.vbs" echo Double-click start.bat to run it.
 pause

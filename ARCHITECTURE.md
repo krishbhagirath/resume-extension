@@ -1,4 +1,4 @@
-# How Resume Tailor works
+# How Resumax works
 
 ## Pieces
 
@@ -7,15 +7,27 @@
 | Chrome extension (MV3) | `extension/` | Finds postings, shows the button and panel, starts a job, polls it, downloads, attaches |
 | Local server (FastAPI) | `server/app.py` | Secured API on 127.0.0.1, web page, job store |
 | Pipeline | `server/tailor.py` + modules below | Posting → one-page PDF |
-| Web page | `ui/index.html`, `ui/app.js` | Tailor, bank editor, history, settings, diagnostics |
+| Web page | `ui/index.html`, `ui/app.js`, `ui/setup.js`, `ui/style.css` | First-time setup, new resume, experience editor, history, settings |
 | Bank | `data/experiences.yaml` | Your accomplishments (schema v2, validated by `server/bank.py`) |
 | Template | `templates/jakes/` | Your Overleaf (Jake's Resume) preamble with Jinja loops and spacing knobs |
+
+## First-time setup (`ui/setup.js`)
+
+`setup.bat` installs everything and doesn't create a bank. The page asks `GET /api/setup` what's done; with no `data/experiences.yaml` it opens the walkthrough instead of the app.
+
+1. **Start:** a resume PDF, typing by hand, or the sample person (`data/example-bank.yaml`). `POST /api/parse-resume` (`importer.py`) reads contact details, education, entries and skills from the PDF. Nothing is saved yet: the draft lives in the browser's local storage, so a refresh loses nothing.
+2. **About you, Experience, Education and skills:** each step says what's missing next to the field. The sheet beside the form is a drawing, not the real PDF.
+3. **Ranking:** `POST /api/engine` checks an API key (by listing models, which is free) and writes `ENGINE` and `ANTHROPIC_API_KEY` to `.env`, keeping your other lines. The key is never sent back to the page.
+4. **Save:** `POST /api/setup/bank` creates the bank. It only ever replaces a missing bank or the sample, never a real or broken one.
+5. **Chrome:** shows the folder to load and polls `/api/health` until the extension pairs. With no bank yet, the extension's panel and popup point back here.
+
+Points are edited as plain text with `**bold**`; `friendly()` and `unfriendly()` in `app.js` convert to and from the LaTeX that's stored.
 
 ## Pipeline (`server/tailor.py`)
 
 1. **Analyze** (`analyzer.py`, deterministic). Splits the posting into sections (required, responsibilities, preferred, about, benefits), finds skills with `lexicon.py` (aliases, longest non-overlapping match, filters for ambiguous names like C, R, Go, CAN, Spring), and weights each requirement by section, "must/required" wording, repetition, position, and the job title. It also classifies role type (backend, ML, embedded, hardware…) and scores how complete the text looks. Below 45% confidence the job stops and asks for the real posting.
 2. **Score** (`retrieval.py`). Every bullet is a candidate with evidence of skills (in its own text, or only in its item's heading/stack), keyword overlap, role fit, measured results, recency, and an estimated line cost.
-3. **Re-rank** (optional). With `ENGINE=local` (`semantic.py`): bullets and the job's top 15 requirements + responsibility lines are embedded with bge-small (fastembed/ONNX, offline after one download). `parts["semantic"]` = importance-weighted max cosine to those queries, rescaled within the bank (median bullet 0, best 1). Its planner weight (1.5) matches Claude's rank bonus, since it stands in for it. No Claude calls. Otherwise (`llm.py`): The top 40 candidates (id + text) and the top requirements go to Claude in one call with a JSON schema. Claude returns an ordered list of ids, plus the company and title. Unknown ids are dropped. Its rank adds a bonus; it can't add text. Answers are cached by prompt hash. Failure or no usage → built-in ranking, with a warning.
+3. **Re-rank**. With `ENGINE=local`, the default (`semantic.py`): bullets and the job's top 15 requirements + responsibility lines are embedded with bge-small (fastembed/ONNX, offline after one download). `parts["semantic"]` = importance-weighted max cosine to those queries, rescaled within the bank (median bullet 0, best 1). Its planner weight (1.5) matches Claude's rank bonus, since it stands in for it. No Claude calls. With `ENGINE=api` (`llm.py`, off unless you add your own key): the top 40 candidates (id + text) and the top requirements go to Claude in one call with structured output (default model Haiku 5.5). Claude returns an ordered list of ids, plus the company and title. Unknown ids are dropped. Its rank adds a bonus; it can't add text. Answers are cached by prompt hash. Failure or no usage → built-in ranking, with a warning.
 4. **Select** (`planner.py`). Budgeted greedy selection with diminishing returns: each requirement's coverage counts less the more it's already covered. There's a redundancy penalty, and a cost in lines against a page budget derived from the template. Constraints: max experiences/projects, min/max bullets per item, `alt_of` and `overlaps` exclusivity, pinned/hidden. An item enters the page through its `lead` (intro) point, which trimming never removes; within an item, bullets print lead first, then pinned, then by score, and a drag order from the preview wins. Recent internships get a small anchor bonus.
 5. **Render + fit** (`render.py`, `layout.py`). The plan fills the template, so all text goes through `bank.safe_latex` (whitelisted formatting only). Tectonic compiles it, and pdfplumber measures the real PDF: pages, bottom gap, smallest font, text past the 0.25in edge. The loop then adjusts:
    - **Too long:** swap to shorter alternatives, then drop the lowest-value bullet, then tighten spacing within the template's bounds.
@@ -47,7 +59,7 @@ States: `queued → analyzing → matching → selecting → rendering → optim
 
 - Each job runs on a server thread (not in the extension's service worker, which Chrome can stop at any time). The extension polls `GET /api/jobs/{id}` and keeps the active job id in `chrome.storage.session`, so closing the panel or a worker restart loses nothing.
 - **Idempotent:** a key over posting text, company, role, bank hash, template hash, engine, model, and reword setting. A duplicate click returns the running job; the same inputs return the finished file (unless `force`).
-- **Cancel** kills the Claude process and stops between compiles. **Timeout:** 7 minutes.
+- **Cancel** stops between steps and between compiles. **Timeout:** 7 minutes.
 - Errors carry a code (`low_confidence`, `usage_limit`, `not_signed_in`, `timeout`, `compile`, `layout`, `bank_invalid`, `interrupted`, `internal`), a plain message, and whether retrying helps.
 - State is written to `output/jobs/<id>.json`; events go to `output/logs/pipeline.jsonl` (no posting text). Jobs cut off by a restart are marked `interrupted`.
 - Each run folder keeps the PDF, `.tex`, and `run.json`. That holds the posting, analysis, plan, provenance, scorecard, layout history, timings, token counts, bank/template versions, the variant and swap overrides, and `bullet_scores` (each printed bullet's score and its parts). Two jobs finishing in the same second get `-2`, `-3`… folders.
@@ -73,23 +85,65 @@ States: `queued → analyzing → matching → selecting → rendering → optim
 - **LaTeX:** compiled with Tectonic (no shell escape); bullets pass through a whitelist sanitizer. The test suite tries `\input`, `\write18`, `\def`, `\catcode`, unbalanced braces and more.
 - **Prompt injection:** posting text is wrapped in `<job_posting>` and the system prompt says it's untrusted data. The model can only return ids from the candidate list (validated), or rewordings that pass the deterministic fact check. Nothing the model says is executed.
 - **Extension:** permissions are `activeTab`, `downloads`, `storage` and localhost hosts (no `scripting`). It only talks to 127.0.0.1/localhost, ignores messages from other extensions, and never submits forms.
-- **Secrets:** `.claude-account/`, `data/.token`, `data/.paired-extension`, `.env` are git-ignored. The Claude Code subprocess gets no `ANTHROPIC_API_KEY`, so it can't bill the API by accident.
+- **Secrets:** `data/.token`, `data/.paired-extension` and `.env` (your API key) are git-ignored, and so is `local/`, where you can keep personal add-ons.
 
 ## Bank schema v2 (`server/bank.py`)
 
 `version`, `profile`, `settings`, `education`, `skills`, `experiences[]`, `projects[]`. Items have `id`, `title`, `kind` (internship/work/research/team/leadership/volunteer/other or project/school/hackathon), `org`, `location`, `dates`, `stack`, `url`, `tags`, `overlaps`, `pinned`, `hidden`, `notes` and `bullets[]`. Bullets have `id`, `text`, `alt_of`, `skills`, `pinned`, `lead` (the item's intro point: the item enters the page through it, it prints first, and trimming never removes it), `hidden` and `notes`. v1 files are migrated on load. Saving validates first (errors carry a path like `experiences.2.bullets.0.text`), backs up, and writes atomically. Concurrent edits are caught with a version hash (HTTP 409).
+
+## Reference: the bank file
+
+Your bank is `data/experiences.yaml`, which git ignores. Every save keeps the previous version as `experiences.backup.yaml`. The Experience tab edits it; **More, Edit as a text file** opens it directly.
+
+- Put everything in it. One bullet = one accomplishment. More bullets means better matches.
+- `alt_of: <bullet id>` marks another wording of the same accomplishment; only one is ever used.
+- `overlaps: [<item id>]` marks items describing the same work (e.g. a club role and its project); only one is used.
+- `pinned: true` always includes an item or bullet; `hidden: true` never does.
+- `lead: true` marks the intro point that sums up an item ("Built a ... that ..."): whenever the item is on the page, its intro point is too, printed first and never trimmed to fit.
+- The bank editor shows how many lines each bullet takes in your template and flags a **short last line** (a word or two spilling onto line 2). Filter by "Short last lines" to fix them once. With `strict_lines: true` (Settings) such a bullet is never printed: a clean wording of it (`alt_of`) is used instead, or it's skipped.
+- `notes` are private context. They're never printed, but the fact checker accepts rewordings that use them.
+- With `latex_bullets: true` you can use `\textbf{}`, `\emph{}`, `\%`, `$\times$`, `$R^2$` (printed as R² at full font size). Anything else is escaped, so a bullet can't break or inject into the template.
+
+## Reference: ranking engines
+
+Set in Settings, stored in `.env`.
+
+| `ENGINE` | What it does |
+|---|---|
+| `local` (default) | Compares meaning on this computer with bge-small (about 67 MB, downloaded once). No AI service. |
+| `api` | One Claude call per resume on your own key: about 6K tokens in and 1.6K out. Same posting and bank again: answered from the cache. |
+| `offline` | Keywords, role fit, numbers and recency only. |
+
+If an engine isn't available, the keyword matching is used and the page says so. Every model call adds one line to `output/logs/claude-calls.log` (time, live/cached/failed, model, tokens, seconds). Lines older than 3 days are dropped.
+
+**Rewording** needs `api` and is off by default:
+
+- Only bullets with a reason are touched: a short last line, or a skill the job wants that you tagged on that bullet. At most 3 per resume (setting). If none qualify, no extra Claude call is made.
+- Each rewording must keep XYZ form (past-tense verb, the measurable result, how it was done), keep every number, use only facts from that same bullet, and fit one line or nearly two full lines.
+- The reworded PDF is measured. A rewording that leaves a word or two on its own line is rejected and your wording is used.
+
+## Reference: comparing versions and learning from picks
+
+- **Make 2 versions** (New resume tab, shown when Claude ranking is on) builds the same posting twice: one ranked by Claude, one by the built-in matching only. Which is A and which is B is random. The two PDFs sit side by side. Tick what made the difference (projects, bullets, skills line, layout), click **A is better** or **B is better**, and it shows which was which.
+- **Swap** next to any printed bullet ("What's on the page") replaces it with another bullet from the same item and rebuilds the resume (still checked to one page). Swaps carry over if you swap again. With strict lines on, bullets with a short last line can't be swapped in.
+- Every pick and every swap is saved to `output/picks.jsonl` with both resumes' scorecards and each printed bullet's score parts, ready for learning ranking weights from your choices later. A swap counts as "the new version is better, because of bullets". Posting text isn't copied into it.
+- **Learning from your picks:** `python tests/learn_weights.py` (needs `pip install -r requirements-dev.txt`) fits weights to your picks and compares them with the current hand-set ones. If they predict your picks better (leave-one-out, at least 15 usable picks), it writes `data/learned_weights.json`, and the planner uses it from the next resume on. Delete that file to go back. `--dry-run` only reports. `--source judge` (or `compare,swap`) trains on only those picks.
+- **Letting an LLM judge pick:** `python tests/judge_pairs.py` makes a Claude-ranked and a matcher-ranked resume for every saved posting (plus the sample postings), then has Sonnet grade each pair twice, as a senior engineer plus a senior recruiter, with A and B swapped the second time. Only verdicts that agree both times are logged, as `source: judge` picks. It never sees which side Claude ranked. It costs one Haiku ranking per posting and two Sonnet calls per pair, on your API key; answers are cached.
+- **Naive baseline:** `python tests/naive_baseline.py` measures the obvious first build against Resumax on the same postings: every call sends the whole bank, the LaTeX template and the posting, the model writes the full resume, it's sent back to fix until it's one page, and each edit is another full rewrite. It prints tokens, calls, time, one-page success and bullets with numbers that aren't in your bank, and saves `output/baseline/<time>.json`. Contact details are replaced with placeholders before anything is sent. It uses your API key (about 4 calls of ~38K tokens per posting); answers are cached.
 
 ## Tests
 
 ```
 pip install -r requirements-dev.txt
 python -m playwright install chromium   # once, for the extension tests
-python -m pytest -q                      # 185 tests, no Claude usage
+python -m pytest -q                      # 212 tests, no AI service used
+TEST_BANK=example python -m pytest -q    # the same, with the sample bank instead of yours
 python tests/benchmark.py                # per-role timing / coverage / overlap table
 npm install && npm run check:ext         # type-check the extension (tsc --checkJs)
 ```
 
 - `test_bank`, `test_analyzer`, `test_selection`, `test_factcheck`, `test_filenames`: unit tests, including adversarial rewordings and LaTeX injection.
+- `test_setup`: a brand-new user. The setup API, the engine and key handling, reading a resume PDF, a one-point bank, and the whole walkthrough in a real browser.
 - `test_layout`: real compiles; exactly one page for six role types, overflow recovery, special characters, a too-wide heading.
 - `test_pipeline`: mocked Claude (bogus ids, rejected rewordings, usage limit fallback), idempotency, cancel, compile errors, restart recovery.
 - `test_security`: Host/Origin/cross-site/token/pairing/CORS/path traversal/size limits against the real app.

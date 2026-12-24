@@ -30,7 +30,8 @@ FIXTURES = ROOT / "tests" / "fixtures"
 JDS = {p.stem: p.read_text(encoding="utf-8") for p in (FIXTURES / "jds").glob("*.txt")}
 
 _BANK = ROOT / "data" / "experiences.yaml"
-BANK_FILE = _BANK if _BANK.exists() else ROOT / "data" / "example-bank.yaml"  # your bank, or the example in a fresh clone
+# your bank, or the example in a fresh clone (TEST_BANK=example tests the example even if you have your own)
+BANK_FILE = _BANK if _BANK.exists() and os.getenv("TEST_BANK") != "example" else ROOT / "data" / "example-bank.yaml"
 _REAL = bankmod.load_dict(BANK_FILE)
 
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Resume Tailor",
-  "version": "2.0.0",
-  "description": "Shows a Tailor resume button on job postings and application forms. Makes a tailored PDF with your local Resume Tailor server.",
+  "name": "Resumax",
+  "version": "1.0.0",
+  "description": "Adds a Tailor resume button to job postings. Builds a one-page resume from your own experience, using Resumax on your computer.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "Tailor resume to this job",

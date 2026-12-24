@@ -19,6 +19,7 @@ import io
 import re
 import statistics
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
 import pdfplumber
@@ -47,7 +48,7 @@ class Measure:
     def ok(self, page: dict) -> bool:
         return (self.pages == 1 and not self.clipped and not self.margin_violation
                 and abs(self.width - page["width_pt"]) < 2 and abs(self.height - page["height_pt"]) < 2
-                and self.min_font >= page["min_font_pt"] - 0.01 and self.chars > 300)
+                and self.min_font >= page["min_font_pt"] - 0.01 and self.chars > 60)
 
     def to_json(self) -> dict:
         return {k: (round(v, 1) if isinstance(v, float) else v) for k, v in self.__dict__.items()}
@@ -93,7 +94,8 @@ def measure(pdf_bytes: bytes) -> Measure:
 
 
 def _norm(t: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", (t or "").lower())
+    # NFKC splits letters that LaTeX prints joined ("ﬃ" in "official"), so both sides compare equal
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKC", t or "").lower())
 
 
 def bullet_lines(pdf_bytes: bytes, all_pages: bool = False) -> list[dict]:

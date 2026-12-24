@@ -19,3 +19,7 @@ data/experiences.*.yaml
 # weights learned from your own A/B picks (tests/learn_weights.py)
 data/learned_weights.json
 *.zip
+
+# personal add-ons that stay on this computer (server/llm.py loads local/claude_code_engine.py if present)
+/local/
+.claude/
