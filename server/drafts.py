@@ -50,7 +50,7 @@ def prepare(bank: dict, d: dict, **kw) -> tailor.Prepared:
     return tailor.prepare(bank, d["jd"], title=d.get("role", ""), company=d.get("company", ""), force=True,
                           use_llm=d.get("variant") != "matcher", llm_rank=d.get("llm_rank") or {},
                           mode_hint=d.get("mode"), texts=d.get("texts"), order=d.get("order"),
-                          limits=d.get("limits") or {},
+                          limits=d.get("limits") or {}, learned=d.get("learned") or {},
                           **{k: d["overrides"].get(k) or [] for k in KEYS}, **kw)
 
 
@@ -62,17 +62,21 @@ def refresh(bank: dict, d: dict, prep: tailor.Prepared) -> None:
     d["provenance"] = [{"bullet_id": b["id"], "item_id": it["id"], "source": b["text"]}
                        for s in ("experiences", "projects") for it in d["preview"][s] for b in it["bullets"]]
     d["bullet_scores"] = tailor.bullet_scores(prep)
+    d["asks"] = {"total": len({r.skill for r in prep.job.requirements}),
+                 "shown": evaluate.scorecard(prep.job, prep.sel, plan, None, [])["covered"]}      # what the job asks for, and what's on the page
     d["bank_version"] = bankmod.version_hash(bank)
     d["updated"] = datetime.now().isoformat(timespec="seconds")
 
 
-def create(out: Path, bank: dict, req: dict, prep: tailor.Prepared, stats: dict) -> dict:
+def create(out: Path, bank: dict, req: dict, prep: tailor.Prepared, stats: dict, learned: dict | None = None) -> dict:
     d = {"id": uuid.uuid4().hex[:12], "created": datetime.now().isoformat(timespec="seconds"),
          "jd": req["jd"], "company": (req.get("company") or prep.job.company or "").strip(),
          "role": (req.get("role") or prep.job.title or "").strip(), "url": req.get("url", ""),
          "variant": req.get("variant") or "claude", "mode": prep.mode, "llm_rank": prep.llm_rank,
          "overrides": {k: list(req.get(k) or []) for k in KEYS}, "order": {}, "texts": {},
          "rev": 0, "changes": [], "logged_rev": 0, "built": None, "stats": stats, "limits": {},
+         "rephrase": req.get("rephrase"),
+         "learned": learned or {},      # what past edits taught when this was planned; later ones don't change it
          "text_hash": prep.job.text_hash}
     refresh(bank, d, prep)
     plan = prep.sel.ordered()
@@ -82,6 +86,23 @@ def create(out: Path, bank: dict, req: dict, prep: tailor.Prepared, stats: dict)
         "role": d["role"], "analysis": {"text_hash": prep.job.text_hash}, "overrides": d["overrides"],
         "selection": dict(d["selection"]), "bullet_scores": d["bullet_scores"],
         "scorecard": evaluate.scorecard(prep.job, prep.sel, plan, None, prov)}
+    save(out, d)
+    return d
+
+
+def from_run(out: Path, bank: dict, meta: dict) -> dict | None:
+    """The draft a finished resume was built from, ready to change again. If that draft has moved on since (you
+    changed it and built a newer version), you get a copy as it was for this one. None: it never had a draft."""
+    d = load(out, meta.get("draft_id") or "")
+    if not d:
+        return None
+    if (d.get("built") or {}).get("run_id") == meta["id"]:
+        return d
+    d.update(id=uuid.uuid4().hex[:12], created=datetime.now().isoformat(timespec="seconds"), rev=0, logged_rev=0,
+             changes=[], built={"run_id": meta["id"], "rev": 0}, copy_of=meta["draft_id"],
+             overrides={k: list((meta.get("overrides") or {}).get(k) or []) for k in KEYS},
+             order=meta.get("order") or {}, texts=meta.get("texts") or {}, limits=meta.get("limits") or {})
+    refresh(bank, d, prepare(bank, d))
     save(out, d)
     return d
 

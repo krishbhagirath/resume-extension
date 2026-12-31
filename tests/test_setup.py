@@ -284,10 +284,12 @@ def test_typing_everything_by_hand(new_user):
     # finish, then the first resume from the checklist
     nxt.click()
     page.click('[data-do="practice"]')
-    page.wait_for_selector("#proof iframe.pdf", timeout=90000)
+    page.wait_for_selector("#page .hi, #page img", timeout=90000)
     run = json.loads(next((page.home / "output").glob("*/run.json")).read_text(encoding="utf-8"))
     assert run["validation"]["one_page"] and run["filename"] == "Sam_Okoye_CedarAndFinch_SoftwareEngineeringIntern_Resume.pdf"
-    page.reload()
+    page.reload()                                                   # the finished resume has its own address
+    page.wait_for_selector("#page .hi, #page img")
+    page.click('nav [data-view="new"]')
     page.wait_for_selector("#start h2")
     assert page.inner_text("#start h2") == "One thing left" and not page.errors
 
@@ -296,18 +298,45 @@ def test_looking_around_with_the_sample(new_user):
     page = new_user
     page.click('[data-begin="sample"]')
     page.wait_for_selector("#sampleBar:not([hidden])")
-    page.click('header [data-view="bank"]')
-    page.wait_for_selector('#editor .item[data-sec="experiences"]')
+    page.click('nav [data-view="experience"]')
     # points are edited as plain text with **bold**, and saved with the formatting intact
-    page.locator('#editor .item[data-sec="experiences"] [data-toggle]').first.click()
+    page.locator("#itemList .ei [data-pick]").first.click()
     box = page.locator('[data-path="experiences.0.bullets.0.text"]')
     assert "**Python**" in box.input_value() and "\\" not in box.input_value()
     box.fill("Grew sales 12% with **SQL**")
-    page.click("#saveBank")
-    page.wait_for_function("document.querySelector('#saveState').textContent.startsWith('Saved')")
-    assert bankmod.load_dict(page.home / "data" / "experiences.yaml")["experiences"][0]["bullets"][0]["text"] == r"Grew sales 12\% with \textbf{SQL}"
+    saved = lambda: bankmod.load_dict(page.home / "data" / "experiences.yaml")["experiences"][0]["bullets"][0]["text"]
+    for _ in range(50):                                             # it saves by itself
+        if "Grew" in saved():
+            break
+        page.wait_for_timeout(100)
+    assert saved() == r"Grew sales 12\% with \textbf{SQL}"
     page.click("#leaveSample")                                      # ready for your own details
     page.wait_for_selector("#drop")
     page.click('[data-begin="back"]')
     page.wait_for_selector("#form")
+    assert not page.errors
+
+
+def test_settings_show_what_was_learned(new_user):
+    page = new_user
+    page.click('[data-begin="sample"]')
+    page.wait_for_selector("#sampleBar:not([hidden])")
+    first, second = [i["id"] for i in bankmod.load_dict(page.home / "data" / "experiences.yaml")["experiences"][:2]]
+    side = lambda *ids: {"items": {"experiences": list(ids), "projects": []}}
+    (page.home / "output").mkdir(exist_ok=True)
+    (page.home / "output" / "picks.jsonl").write_text(json.dumps(
+        {"ts": "2026-01-01T10:00:00", "source": "edit", "posting_hash": "p", "a": side(first), "b": side(second),
+         "changes": [{"kind": "item", "action": "replace", "out": first, "in": second, "chosen": "you"}]}), encoding="utf-8")
+    page.click('nav [data-view="settings"]')
+    page.wait_for_selector("#learnList li")
+    assert page.locator("#learnList h4").all_inner_texts() == ["Picks more often", "Picks less often"]
+    assert "You removed 1×" in page.inner_text("#learnList") and page.is_checked("#learnOn")
+    page.click(f'[data-forget="{first}"]')
+    page.wait_for_function("document.querySelectorAll('#learnList li').length === 1")
+    page.uncheck("#learnOn")
+    page.wait_for_selector(".learned.off")
+    page.click('[data-forget="*"]')
+    assert page.locator("#learnList li").count() == 1               # the first click only asks
+    page.click('[data-forget="*"]')
+    page.wait_for_selector("#learnList:has-text('Nothing yet')")
     assert not page.errors

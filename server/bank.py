@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from pathlib import Path
 from typing import Literal, Optional, Union
 
@@ -252,12 +253,24 @@ def _drop_defaults(obj, key: str = ""):
     return obj
 
 
-def save(path: Path, data: dict) -> Bank:
+EDIT_SESSION_S = 30 * 60
+
+
+def _back_up(path: Path, autosave: bool = False) -> None:
+    """Keep the file as it was. While you type, the page saves every second or so: those saves keep the copy from
+    before you started, instead of replacing it with one from a moment ago."""
+    copy = path.with_suffix(".backup.yaml")
+    if autosave and copy.exists() and time.time() - path.stat().st_mtime < EDIT_SESSION_S:
+        return
+    copy.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def save(path: Path, data: dict, autosave: bool = False) -> Bank:
     """Validate, back up the current file, then write atomically."""
     bank = parse(data)
     text = dump_yaml(to_dict(bank))
     if path.exists():
-        path.with_suffix(".backup.yaml").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        _back_up(path, autosave)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
@@ -268,7 +281,7 @@ def save_text(path: Path, text: str) -> Bank:
     """Save raw YAML exactly as typed (keeps comments), after validating it."""
     bank = parse(yaml.safe_load(text))
     if path.exists():
-        path.with_suffix(".backup.yaml").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        _back_up(path)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)

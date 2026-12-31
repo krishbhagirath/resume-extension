@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import analyzer
 import bank as bankmod
 import evaluate
+import habits
 import factcheck
 import lexicon
 import layout
@@ -158,7 +159,7 @@ def prepare(bank: dict, jd: str, *, title: str = "", company: str = "", force: b
             job_id: str | None = None, progress=lambda s, m: None, cancelled=lambda: False,
             use_llm: bool = True, include=(), exclude=(), include_items=(), exclude_items=(),
             llm_rank: dict | None = None, mode_hint: str | None = None, texts: dict | None = None,
-            order: dict | None = None, limits: dict | None = None) -> Prepared:
+            order: dict | None = None, limits: dict | None = None, learned: dict | None = None) -> Prepared:
     """Analyze, score, rank and choose what goes on the page, without compiling anything.
 
     use_llm=False skips the Claude re-rank (the "matcher" variant of an A/B comparison).
@@ -166,7 +167,8 @@ def prepare(bank: dict, jd: str, *, title: str = "", company: str = "", force: b
     include_items / exclude_items replace whole experiences or projects the same way.
     llm_rank (+ mode_hint) reuses an earlier ranking, so a re-plan costs no model call.
     texts: your wording for some bullets (they're kept on the page); order: your item/bullet order.
-    limits: {"experiences": n, "projects": n} raises the section limits for this resume (you added one)."""
+    limits: {"experiences": n, "projects": n} raises the section limits for this resume (you added one).
+    learned: item id -> pull from your past edits (habits.py)."""
     t0 = time.time()
     include, exclude = set(include or ()), set(exclude or ())
     include_items, exclude_items = set(include_items or ()), set(exclude_items or ())
@@ -304,7 +306,12 @@ def prepare(bank: dict, jd: str, *, title: str = "", company: str = "", force: b
             if limits.get(sec):
                 st_[key] = max(int(limits[sec]), int(st_.get(key, 3)))
         plan_bank = {**bank, "settings": st_}
-    sel = planner.plan(plan_bank, job, cands, items, item_max=(limits or {}).get("bullets"))
+    item_max = (limits or {}).get("bullets")
+    sel = planner.plan(plan_bank, job, cands, habits.apply(items, learned or {}), item_max=item_max)
+    if learned:   # what your past edits changed on this page, so the preview can say so
+        on = {i for i, ids in sel.chosen.items() if ids}
+        plain = {i for i, ids in planner.plan(plan_bank, job, cands, items, item_max=item_max).chosen.items() if ids}
+        stats["learned"] = {"in": sorted(on - plain), "out": sorted(plain - on)}
     sel.order = order or {}
     tick("select", t)
     stats["mode"] = mode

@@ -19,12 +19,13 @@ from pathlib import Path
 
 import pytest
 
-from conftest import ROOT, needs_tex, BANK_FILE
+from conftest import ROOT, needs_tex, BANK_FILE, _REAL
 
 pw = pytest.importorskip("playwright.sync_api")
 PAGES = ROOT / "tests" / "fixtures" / "pages"
 PORT = 8799
 pytestmark = needs_tex
+PDF_NAME = f"{_REAL['profile']['first_name']}_{_REAL['profile']['last_name']}_Example_SoftwareEngineeringInternBackend_Resume.pdf"
 
 SITES = {
     "https://boards.greenhouse.io/examplecorp/jobs/123": "greenhouse.html",
@@ -106,7 +107,7 @@ def open_panel(page):
 
 
 @pytest.mark.parametrize("url,company,role,must", [
-    ("https://boards.greenhouse.io/examplecorp/jobs/123", "Examplecorp", "Software Engineering Intern, Backend", "PostgreSQL"),
+    ("https://boards.greenhouse.io/examplecorp/jobs/123", "Example", "Software Engineering Intern, Backend", "PostgreSQL"),
     ("https://jobs.lever.co/acme/5f1c-uuid", "Acme", "Machine Learning Intern", "PyTorch"),
     ("https://simplify.jobs/p/abc123/full-stack-software-engineer-intern", "Fabrikam", "Full Stack Software Engineer Intern", "Next.js"),
     ("https://careers.tailspin.example/jobs/42", "Tailspin Robotics", "Computer Vision Intern", "OpenCV"),
@@ -119,7 +120,7 @@ def test_extraction(browser, url, company, role, must):
     assert must in got["jd"]
     for noise in ("cookies", "Sign in", "Share", "Apply for this job", "Privacy", "Submit application", "First name"):
         assert noise not in got["jd"], noise
-    assert "looks like the whole posting" in got["src"], got["src"]
+    assert got["src"].startswith("Read ") and "may not be" not in got["src"], got["src"]
     page.close()
 
 
@@ -133,7 +134,7 @@ def test_malformed_page_asks_for_text(browser):
     page = open_page(browser, "https://jobs.example.org/opening/1", wait=1500)
     if pill(page).count() and pill(page).is_visible():
         got = open_panel(page)
-        assert "Paste" in got["msg"] or "may be incomplete" in got["src"], got
+        assert "Paste" in got["msg"] or "may not be the whole posting" in got["src"], got
     page.close()
 
 
@@ -220,20 +221,19 @@ def test_linkedin_switching_jobs_with_the_panel_open(browser):
 
 
 def test_switching_jobs_after_making_a_resume_resets_cleanly(browser):
-    """After a resume, the main button becomes "Start over"; switching jobs used to crash the reset."""
+    """The old job's points must not stay behind when the site moves on to another job."""
     page = open_page(browser, "https://www.linkedin.com/jobs/search/?currentJobId=1")
     R = "document.querySelector('resume-tailor-widget').shadowRoot"
     open_panel(page)
-    page.evaluate(f"{R}.querySelector('.primary[data-act=make]').click()")
-    page.wait_for_function(f"() => /^Preview ready/.test({R}.querySelector('#msg').textContent)", timeout=60000)
+    page.evaluate(f"{R}.querySelector('[data-act=make]').click()")
+    page.wait_for_function(f"() => {R}.querySelectorAll('#editor .card').length > 1", timeout=60000)
     page.evaluate(f"{R}.querySelector('[data-act=close]').click()")
     page.click("#job2")
     page.wait_for_timeout(1200)
-    # the old job is cleared and the button is back to "Make resume" (the crash left both stale)
     st = page.evaluate(f"""() => ({{ role: {R}.querySelector('#role').value, msg: {R}.querySelector('#msg').textContent,
         make: {R}.querySelector('[data-act=make]')?.textContent || null,
-        startOver: !!{R}.querySelector('[data-act=startOver]'), pill: !{R}.querySelector('.pillbox').hidden }})""")
-    assert st == {"role": "", "msg": "", "make": "Make resume", "startOver": False, "pill": True}, st
+        cards: {R}.querySelectorAll('.card').length, pill: !{R}.querySelector('.pillbox').hidden }})""")
+    assert st == {"role": "", "msg": "", "make": "Make resume", "cards": 0, "pill": True}, st
     page.close()
 
 
@@ -260,84 +260,89 @@ def test_dismiss_and_hide(browser):
 def test_end_to_end_download_and_attach(browser, server):
     page = open_page(browser, "https://boards.greenhouse.io/examplecorp/jobs/123")
     open_panel(page)
+    w = page.locator("resume-tailor-widget")
     R = "document.querySelector('resume-tailor-widget').shadowRoot"
-    msg = f"{R}.querySelector('#msg').textContent"
-    cards = f"[...{R}.querySelectorAll('#editor .card')].map(c => c.dataset.item)"
+    cards = f"[...{R}.querySelectorAll('#editor .card')].map(c => c.dataset.key)"
+    saved = f"{R}.querySelector('[data-act=build]')?.disabled === false"            # every change has reached the server
+    settled = lambda js: page.wait_for_function(f"() => {saved} && ({js})", timeout=30000)
     runs = lambda: list((server / "output").glob("*/run.json"))
-    page.evaluate(f"{R}.querySelector('.primary[data-act=make]').click()")
+    w.locator("[data-act=make]").click()
     # 1. preview first: what will go on the page, with nothing compiled or downloaded yet
-    page.wait_for_function(f"() => /^Preview ready/.test({msg}) && {cards}.length > 1", timeout=120000)
+    settled(f"{cards}.length > 1")
     assert not runs() and browser.sw.evaluate("chrome.downloads.search({}).then(x => x.length)") == 0
     before = page.evaluate(cards)
+    assert " of " in w.locator("#match").inner_text() and w.locator("#editor mark").count() > 0
 
-    # 1b. dropdown rows are readable in both themes: text never the same color as the list behind it
+    # 1b. menus are readable in both themes, and Esc closes the menu but not the panel
     for scheme in ("dark", "light"):
         page.emulate_media(color_scheme=scheme)
-        got = page.evaluate(f"""() => {{
-          const opts = [...{R}.querySelectorAll('#editor select.act option')];
-          // each row has its own solid background (not see-through to the browser's white list) and a different text color
-          const same = opts.filter(o => {{ const s = getComputedStyle(o);
-            return s.color === s.backgroundColor || s.backgroundColor === 'rgba(0, 0, 0, 0)' || s.backgroundColor === 'transparent'; }});
-          return [opts.length, same.length, getComputedStyle({R}.querySelector('.wrap')).colorScheme]; }}""")
-        assert got[0] > 0 and got[1] == 0 and got[2] == scheme, (scheme, got)
-    page.emulate_media(color_scheme="light")
+        w.locator("[data-act=itemMenu]").first.click()
+        got = page.evaluate(f"""() => {{ const m = {R}.querySelector('.menu'), s = getComputedStyle(m);
+          return [m.querySelectorAll('button').length, s.color, s.backgroundColor, getComputedStyle({R}.querySelector('.wrap')).colorScheme]; }}""")
+        assert got[0] > 0 and got[1] != got[2] and "rgba(0, 0, 0, 0)" != got[2] and got[3] == scheme, (scheme, got)
+        page.keyboard.press("Escape")
+        assert w.locator(".menu").count() == 0 and w.locator(".panel").is_visible()
 
     # 2. remove an item: re-planned right away, still no PDF
     out = before[0]
-    page.evaluate(f"""() => {{ const sel = {R}.querySelector('#editor .card select[data-kind=item]');
-      sel.value = 'remove'; sel.dispatchEvent(new Event('change', {{bubbles: true}})); }}""")
-    page.wait_for_function(f"() => /^Updated/.test({msg}) && !{cards}.includes({json.dumps(out)})", timeout=30000)
+    w.locator("[data-act=itemMenu]").first.click()
+    w.locator(".menu button", has_text="Remove from this resume").click()
+    settled(f"!{cards}.includes({json.dumps(out)})")
     assert not runs()
 
-    # 2b. "+ Add an experience" (best fit): one more experience card, still nothing compiled
+    # 2b. "Add an experience" (best fit): one more experience card
     exp_cards = f"{R}.querySelectorAll('#editor .sec[data-section=experiences] .card').length"
     n = page.evaluate(exp_cards)
-    add = f"{R}.querySelector('#editor select[data-kind=add][data-section=experiences]')"
-    assert page.evaluate(f"!!{add}"), "the + Add row should be there"
-    page.evaluate(f"() => {{ const s = {add}; s.value = 'any'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }}")
-    page.wait_for_function(f"() => /^Updated/.test({msg}) && {exp_cards} === {n + 1}", timeout=30000)
+    w.locator("[data-act=add][data-section=experiences]").click()
+    w.locator(".menu button", has_text="Best fit").click()
+    settled(f"{exp_cards} === {n + 1}")
+
+    # 2c. "Add a point" inside a card: that card gets one more
+    card = w.locator("#editor .card:has([data-act=addPoint])")
+    if card.count():
+        key, n_b = card.first.get_attribute("data-key"), card.first.locator("li").count()
+        if "open" not in card.first.get_attribute("class").split():
+            card.first.locator("[data-act=toggleItem]").click()
+        card.first.locator("[data-act=addPoint]").click()
+        w.locator(".menu button", has_text="Best fit").click()
+        settled(f"""{R}.querySelectorAll('#editor .card[data-key="{key}"] li').length === {n_b + 1}""")
     assert not runs()
 
-    # 2c. "+ Add a point" inside a card: that card gets one more bullet
-    target = page.evaluate(f"""() => {{ const c = [...{R}.querySelectorAll('#editor .card')].find(c => c.querySelector('select[data-kind=addBullet]'));
-      if (!c) return null;
-      c.querySelector('[data-act=toggleItem]').click();
-      const s = c.querySelector('select[data-kind=addBullet]');
-      const n = c.querySelectorAll('li').length;
-      s.value = 'any'; s.dispatchEvent(new Event('change', {{bubbles: true}}));
-      return [c.dataset.item, n]; }}""")
-    if target:
-        item, n_b = target
-        page.wait_for_function(f"""() => /^Updated/.test({msg}) &&
-            {R}.querySelectorAll('#editor .card[data-item="{item}"] li').length === {n_b + 1}""", timeout=30000)
-        assert not runs()
-        page.evaluate(f"""{R}.querySelector('#editor .card[data-item="{item}"] [data-act=toggleItem]').click()""")   # close it again
-
-    # 3. drag the last card of a section above the first
+    # 3. reorder: with the arrow keys, then by dragging
     sec = page.evaluate(f"""() => [...{R}.querySelectorAll('#editor .sec')].map(s => [s.dataset.section,
-        [...s.querySelectorAll('.card')].map(c => c.dataset.item)]).find(([_, ids]) => ids.length > 1)""")
+        [...s.querySelectorAll('.card')].map(c => c.dataset.key)]).find(([_, ids]) => ids.length > 1)""")
     if sec:
         name, ids = sec
-        grips = page.locator(f"resume-tailor-widget .sec[data-section={name}] .card .row1 .grip")
-        grips.nth(len(ids) - 1).drag_to(grips.nth(0))
-        page.wait_for_function(f"""() => /^Updated/.test({msg}) &&
-            [...{R}.querySelectorAll('#editor .sec[data-section={name}] .card')][0].dataset.item === {json.dumps(ids[-1])}""",
-            timeout=30000)
+        order = f"[...{R}.querySelectorAll('#editor .sec[data-section={name}] .card')].map(c => c.dataset.key).join()"
+        w.locator(f".sec[data-section={name}] .card .gi").first.press("ArrowDown")
+        moved = [ids[1], ids[0], *ids[2:]]
+        settled(f"{order} === {json.dumps(','.join(moved))}")
+        for c in w.locator(".card.open [data-act=toggleItem]").all()[::-1]:
+            c.click()
+        page.wait_for_timeout(400)
+        a, b = (w.locator(f".sec[data-section={name}] .card .gi").nth(i).bounding_box() for i in (0, 1))
+        page.mouse.move(a["x"] + 8, a["y"] + 8)
+        page.mouse.down()
+        page.mouse.move(a["x"] + 8, b["y"] + b["height"] + 6, steps=12)
+        page.mouse.up()
+        settled(f"{order} === {json.dumps(','.join(ids))}")
 
-    # 4. reword a bullet with the pencil
-    first = page.evaluate(f"""() => {{ const c = {R}.querySelector('#editor .card');
-      c.querySelector('[data-act=toggleItem]').click();
-      const li = c.querySelector('li'); li.querySelector('[data-act=editText]').click();
-      li.querySelector('textarea').value = 'Built and tested backend REST services in Python used by product teams.';
-      li.querySelector('[data-act=saveText]').click(); return li.dataset.bullet; }}""")
-    page.wait_for_function(f"""() => /^Updated/.test({msg}) &&
-        {R}.querySelector('#editor li[data-bullet="' + {json.dumps(first)} + '"] .tag')?.textContent === 'edited'""", timeout=30000)
+    # 4. reword a point: click it, type, Enter
+    one = w.locator("#editor .card").first
+    if "open" not in one.get_attribute("class").split():
+        one.locator("[data-act=toggleItem]").click()
+    first = one.locator("li").first.get_attribute("data-key")
+    one.locator("li .tx").first.click()
+    one.locator("textarea").fill("Built and tested backend REST services in **Python** used by product teams.")
+    one.locator("textarea").press("Enter")
+    settled(f"""{R}.querySelector('#editor li[data-key="{first}"] .edited')""")
+    assert "**" not in one.locator("li .tx").first.inner_text()
     assert not runs()
 
     # 5. build once, then download and attach
-    page.evaluate(f"{R}.querySelector('[data-act=build]').click()")
-    page.wait_for_function(f"() => /^Ready:/.test({msg})", timeout=120000)
-    assert "Krish_Bhagirath_Examplecorp_SoftwareEngineeringInternBackend_Resume.pdf" in page.evaluate(msg)
+    w.locator("[data-act=build]").click()
+    w.locator("#built canvas").wait_for(timeout=120000)
+    assert PDF_NAME in page.evaluate(f"{R}.querySelector('#built .file').textContent")
     assert len(runs()) == 1
     built = json.loads(runs()[0].read_text(encoding="utf-8"))
     assert out not in [e["id"] for e in built["selection"]["experiences"] + built["selection"]["projects"] if e["bullet_ids"]]
@@ -346,9 +351,7 @@ def test_end_to_end_download_and_attach(browser, server):
         assert prov[first]["printed"] == "edited"
     assert browser.sw.evaluate("chrome.downloads.search({}).then(x => x.length)") == 0
     page.evaluate(f"{R}.querySelector('[data-act=download]').click()")
-    page.wait_for_function(f"() => /^Downloaded/.test({R}.querySelector('#msg').textContent)", timeout=15000)
-    assert "Downloaded Krish_Bhagirath_Examplecorp_SoftwareEngineeringInternBackend_Resume.pdf" in \
-        page.evaluate(f"{R}.querySelector('#msg').textContent")
+    w.locator("[data-act=download]", has_text="Downloaded").wait_for(timeout=15000)
     # downloaded through chrome.downloads, complete, right name
     for _ in range(40):
         items = browser.sw.evaluate("chrome.downloads.search({}).then(x => x.map(d => [d.filename, d.state, d.error || '', d.url]))")
@@ -356,13 +359,13 @@ def test_end_to_end_download_and_attach(browser, server):
             break
         time.sleep(0.25)
     assert items[-1][1] == "complete", items
-    # (Playwright stores managed downloads under a GUID; the name Chrome was given is checked via the message above)
+    # (Playwright stores managed downloads under a GUID; the name is checked on the panel above)
     assert items[-1][3].endswith("?download=true")
     assert Path(items[-1][0]).read_bytes().startswith(b"%PDF")
     # attach to the resume box (not the cover letter), and never submit
     page.evaluate("document.querySelector('resume-tailor-widget').shadowRoot.querySelector('[data-act=attach]').click()")
     page.wait_for_timeout(800)
-    assert page.evaluate("document.getElementById('resume').files[0]?.name") == "Krish_Bhagirath_Examplecorp_SoftwareEngineeringInternBackend_Resume.pdf"
+    assert page.evaluate("document.getElementById('resume').files[0]?.name") == PDF_NAME
     assert page.evaluate("document.getElementById('cover_letter').files.length") == 0
     assert page.evaluate("window.submitted") is False
     page.close()

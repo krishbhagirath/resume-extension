@@ -12,7 +12,8 @@ It runs on your own computer. It's free, and it needs no account or AI service.
 
 - **A page that fits the job.** Resumax reads the posting, works out what matters most, and chooses your strongest matching points.
 - **Exactly one page, every time.** It measures the real PDF and adjusts until the page is full but not over.
-- **You decide.** Preview the choices first. Reorder, swap, reword or remove anything before the PDF is made.
+- **You decide.** Drag points into the order you want, swap them, reword them or take them out, before or after the PDF is made.
+- **See why it fits.** The words the job asked for are highlighted on your page, and Resumax tells you what's missing.
 - **Works where you apply.** LinkedIn, Greenhouse, Lever, Workday, Ashby, Indeed and most company career pages. On application forms it can attach the PDF for you. It never submits anything.
 - **Private.** Your experience stays in a file on your computer.
 
@@ -38,8 +39,9 @@ Install [Tectonic](https://tectonic-typesetting.github.io/install.html), then ru
 ## Getting good resumes out of it
 
 - **Add everything.** Resumax can only choose from what you give it. Small projects, clubs and part-time jobs all count.
-- **Say what changed.** "Cut page load time by 40% by moving images to a CDN" beats "Worked on performance". Resumax highlights your numbers as you type, so you can see which points still need one.
+- **Say what changed.** "Cut page load time by 40% by moving images to a CDN" beats "Worked on performance". Resumax points out the ones that still need a number.
 - **Keep points short.** One line each is ideal. The editor shows how many lines a point takes on the page.
+- **Fix its picks and it learns.** Add or remove an experience or project in a preview, and Resumax leans that way next time. See or undo what it learned in **Settings**.
 - **Two ways to say the same thing?** Add both, and mark one as "another wording of" the other. Only one is ever used.
 
 ![A finished resume in Resumax](docs/resume.png)
@@ -64,7 +66,7 @@ There's also an optional setting for light rewording, which is off to begin with
 
 **How do I update?** Download the new version, copy it over your folder, and double-click `update.bat`. Then click the reload arrow on Resumax at `chrome://extensions`. Your experience and settings are kept.
 
-**How do I back up or move my experience?** In Resumax, go to **Experience**, then **More**, then **Save a backup copy**.
+**How do I back up or move my experience?** In Resumax, go to **Experience**, open the **…** menu, and choose **Download a backup**.
 
 **How do I remove it?** Run `autostart-off.bat`, remove Resumax at `chrome://extensions`, and delete the folder.
 
@@ -76,4 +78,4 @@ Resumax is a Chrome extension (Manifest V3) and a local FastAPI server. [ARCHITE
 
 ## License
 
-[MIT](LICENSE). The page design is based on [Jake Gutierrez's resume template](https://github.com/jakegut/resume), also MIT.
+[MIT](LICENSE). The resume layout is based on [Jake Gutierrez's template](https://github.com/jakegut/resume). That and the app's typeface are credited in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

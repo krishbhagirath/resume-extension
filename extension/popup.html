@@ -3,38 +3,34 @@
 <head>
 <meta charset="utf-8">
 <style>
-:root { --paper:#F5F7FA; --sheet:#fff; --ink:#18202E; --slate:#5A6578; --rule:#D8DEE7; --error:#B8322A; --ok:#1F7A4D; --focus:#2F6FEB; }
-@media (prefers-color-scheme: dark) { :root { --paper:#12161E; --sheet:#1A202B; --ink:#E7EBF2; --slate:#97A1B3; --rule:#2C3443; --error:#F07A6E; --ok:#5FD19B; --focus:#7AA5FF; } }
-* { box-sizing: border-box; }
+@font-face { font-family: "Instrument Sans"; src: url(instrument-sans.woff2) format("woff2"); font-weight: 400 700; }
+:root { --bg:#FFF; --side:#F6F7F8; --ink:#14161A; --mut:#5E646E; --line:#E4E7EB; --edge:#8A919C; --soft:#F1F3F5; --bad:#B3261E; --ok:#17784A; --btn:#14161A; --btnt:#FFF; --focus:#2F6FEB; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg:#121418; --side:#1B1E24; --ink:#F1F3F6; --mut:#9BA2AE; --line:#2A2F37; --edge:#6F7785; --soft:#20242B; --bad:#FF9C92; --ok:#5FCB95; --btn:#F1F3F6; --btnt:#14161A; --focus:#85ACFF; color-scheme: dark; } }
+* { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
-body { margin: 0; width: 320px; padding: 14px; background: var(--paper); color: var(--ink); font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-h1 { font-size: 16px; font-weight: 650; letter-spacing: -.01em; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
-.mark { width: 20px; height: 20px; border-radius: 5px; background: #FFE14D; display: grid; place-items: center; }
-.mark i { width: 11px; height: 2px; background: #18202E; box-shadow: 0 -4px 0 #18202E, 0 4px 0 #18202E; }
-h1 .dot { margin-left: auto; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--slate); }
-.dot.ok { background: var(--ok); } .dot.bad { background: var(--error); }
-button { font: inherit; cursor: pointer; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.primary { width: 100%; font-weight: 600; background: var(--ink); color: var(--paper); border: 0; border-radius: 7px; padding: 9px; margin-bottom: 8px; }
-.secondary { width: 100%; background: var(--sheet); color: var(--ink); border: 1px solid var(--rule); border-radius: 7px; padding: 8px; }
-.link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; }
-#msg { margin: 8px 0 0; min-height: 1em; white-space: pre-wrap; color: var(--slate); }
-#msg.err { color: var(--error); }
-.settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); color: var(--slate); display: flex; flex-direction: column; gap: 8px; }
-label.check { display: flex; align-items: center; gap: 8px; color: var(--ink); }
-.line { display: flex; justify-content: space-between; gap: 8px; }
-input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 7px; padding: 6px 8px; margin-top: 4px; }
+body { width: 336px; padding: 18px; background: var(--bg); color: var(--ink); font: 14.5px/1.5 "Instrument Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 18px; font-weight: 650; letter-spacing: -.03em; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+.logo { width: 26px; height: 26px; background: #FFE14D; border-radius: 6px; display: inline-flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 6px; } .logo i { height: 2px; background: #14161A; border-radius: 1px; } .logo i:last-child { width: 60%; }
+.state { display: flex; gap: 9px; color: var(--mut); font-size: 13.5px; margin-bottom: 16px; } .state p { white-space: pre-wrap; } #msg.err { color: var(--bad); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--edge); margin-top: 6px; flex: none; } .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; } :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.primary, .secondary { width: 100%; height: 42px; border-radius: 10px; font-weight: 600; margin-bottom: 8px; transition: background .15s, transform .12s; } .primary:active, .secondary:active { transform: scale(.98); }
+.primary { background: var(--btn); color: var(--btnt); } .primary:hover { background: color-mix(in srgb, var(--btn) 84%, var(--bg)); } .secondary { box-shadow: inset 0 0 0 1px var(--line); } .secondary:hover { background: var(--soft); }
+.link { padding: 0; text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+.settings { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 12px; font-size: 13.5px; } .check { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .line { display: flex; justify-content: space-between; gap: 8px; color: var(--mut); }
+.check input { appearance: none; width: 36px; height: 21px; border-radius: 20px; background: var(--edge); position: relative; flex: none; margin: 0; cursor: pointer; transition: background .18s; } .check input::after { content: ""; position: absolute; width: 17px; height: 17px; left: 2px; top: 2px; border-radius: 50%; background: #fff; transition: transform .18s; } .check input:checked { background: var(--btn); } .check input:checked::after { transform: translateX(15px); background: var(--btnt); }
+summary { cursor: pointer; color: var(--mut); } input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--edge); border-radius: 9px; padding: 8px 11px; margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-  <h1><span class="mark" aria-hidden="true"><i></i></span><span>Resumax</span><span class="dot" id="dot" title="Connection"></span></h1>
+  <h1><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Resumax</h1>
+  <div class="state"><span class="dot" id="dot"></span><p id="msg" role="status"></p></div>
   <button class="primary" id="open">Tailor resume to this page</button>
   <button class="secondary" id="openApp">Open Resumax</button>
-  <p id="msg" role="status"></p>
   <button class="secondary" id="reload" hidden>Reload this page, then try again</button>
   <div class="settings">
-    <label class="check"><input type="checkbox" id="showButton"> Show the Tailor resume button on job pages</label>
+    <label class="check">Show the button on job pages<input type="checkbox" id="showButton" role="switch"></label>
     <div class="line" id="siteLine" hidden><span id="siteText"></span><button class="link" id="unhide">Show it here again</button></div>
     <details>
       <summary>Advanced: address on this computer</summary>

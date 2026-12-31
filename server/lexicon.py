@@ -218,21 +218,29 @@ _AMBIGUOUS = {"C", "R", "Go", "CAN", "SPI", "Spring", "Express", "Node.js", "Mac
 def find_skills(text: str) -> dict[str, int]:
     """Return {canonical skill: count} found in text. Longer matches win, so "Tailwind CSS"
     counts once as Tailwind CSS and not also as CSS, and "React Native" isn't also React."""
+    found: dict[str, int] = {}
+    for canon, _start, _end in skill_spans(text):
+        found[canon] = found.get(canon, 0) + 1
+    return found
+
+
+def skill_spans(text: str) -> list[tuple[str, int, int]]:
+    """Every skill named in text as (canonical skill, start, end), longest matches first."""
     t = " " + (text or "") + " "
     spans = []  # (length, start, end, canon, matched text)
     for canon, pat in _compiled():
         for m in pat.finditer(t):
             spans.append((m.end() - m.start(), m.start(), m.end(), canon, m))
     spans.sort(key=lambda x: (-x[0], x[1]))
-    taken = []
-    found: dict[str, int] = {}
+    taken: list[tuple[int, int]] = []
+    found: list[tuple[str, int, int]] = []
     for _length, start, end, canon, m in spans:
         if any(start < e and end > s for s, e in taken):
             continue
         if canon in _AMBIGUOUS and not _convincing(canon, t, m):
             continue
         taken.append((start, end))
-        found[canon] = found.get(canon, 0) + 1
+        found.append((canon, start - 1, end - 1))      # t starts with one extra space
     return found
 
 
