@@ -29,6 +29,7 @@ from pathlib import Path
 
 import bank as bankmod
 import drafts
+import habits
 import layout
 import llm
 import picks
@@ -124,7 +125,7 @@ class JobStore:
                               bankmod.version_hash(bank_dict), tpl["version"], llm.engine(), llm.model_name(),
                               settings.get("rephrase"), req.get("rephrase"), req["variant"],
                               *[req[k] for k in OVERRIDE_KEYS], req.get("mode") or "full",
-                              req.get("draft_id"), req.get("rev")], sort_keys=True)
+                              req.get("draft_id"), req.get("rev"), *self._learning_key()], sort_keys=True)
         key = hashlib.sha256(key_src.encode()).hexdigest()[:20]
         with self.lock:
             for j in self.jobs.values():
@@ -142,6 +143,12 @@ class JobStore:
         self._log(job, "created", url=req.get("url", ""))
         self.pool.submit(self._run, job, bank_dict, tpl)
         return job
+
+    def _learning_key(self) -> list:
+        """Turning learning off, or forgetting something, makes a new resume instead of returning the old one.
+        New edits don't: asking again for the same posting still gives you back the preview you edited."""
+        s = habits.state(self.out)
+        return [] if s["on"] and not s["forget"] else [s]
 
     def cancel(self, job_id: str) -> Job | None:
         job = self.jobs.get(job_id)
@@ -161,13 +168,16 @@ class JobStore:
             progress = lambda s, m: self.set_state(job, s, m)
             mode = req.get("mode") or "full"
             draft = None
+            # a rebuild keeps what its first version was planned with
+            learned = {} if mode == "build" else self._base_run(req["swap"]).get("learned") or {} if req.get("swap") \
+                else habits.pulls(self.out)
             if mode == "plan":     # choose content only; you preview and edit before anything compiles
                 prep = tailor.prepare(bank_dict, req["jd"], title=req.get("role", ""), company=req.get("company", ""),
                                       force=req.get("force_text", False), job_id=job.id, progress=progress,
-                                      cancelled=cancelled, use_llm=variant != "matcher",
+                                      cancelled=cancelled, use_llm=variant != "matcher", learned=learned,
                                       **{k: req.get(k) for k in OVERRIDE_KEYS})
                 st = {**prep.stats, "seconds": round(time.time() - started, 1)}
-                d = drafts.create(self.out, bank_dict, req, prep, st)
+                d = drafts.create(self.out, bank_dict, req, prep, st, learned)
                 job.result = {"draft_id": d["id"], "company": d["company"], "role": d["role"], "stats": st,
                               "warnings": prep.warnings, "variant": variant}
                 self.set_state(job, "completed", "Preview ready.")
@@ -184,11 +194,12 @@ class JobStore:
                 req = {**req, **{k: draft["overrides"].get(k) or [] for k in OVERRIDE_KEYS}, "jd": draft["jd"],
                        "company": draft["company"], "role": draft["role"], "url": draft.get("url", "")}
                 variant = draft.get("variant") or variant
+                learned = draft.get("learned") or {}
             else:
                 res = tailor.run(bank_dict, req["jd"], title=req.get("role", ""), company=req.get("company", ""),
                                  force=req.get("force_text", False), rephrase=req.get("rephrase"), job_id=job.id,
                                  progress=progress, cancelled=cancelled,
-                                 use_llm=variant != "matcher", **{k: req.get(k) for k in OVERRIDE_KEYS})
+                                 use_llm=variant != "matcher", learned=learned, **{k: req.get(k) for k in OVERRIDE_KEYS})
             if cancelled():
                 raise layout.LayoutError("Cancelled.")
             company = (req.get("company") or res.company or "").strip()
@@ -208,11 +219,11 @@ class JobStore:
                 "validation": {"one_page": res.measure.get("pages") == 1, **res.measure},
                 "layout": res.layout, "scorecard": res.scorecard, "provenance": res.provenance,
                 "analysis": res.analysis, "stats": res.stats, "warnings": res.warnings, "jd": req["jd"],
-                "bullet_scores": res.bullet_scores,
+                "bullet_scores": res.bullet_scores, "learned": learned,
             }
             if draft:
                 meta.update(draft_id=draft["id"], order=draft.get("order") or {},
-                            texts=draft.get("texts") or {}, fit_changes=drafts.fit_changes(draft, res.plan))
+                            texts=draft.get("texts") or {}, limits=draft.get("limits") or {}, fit_changes=drafts.fit_changes(draft, res.plan))
             (run_dir / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
             job.result = {"run_id": run_id, "filename": filename, "company": company, "role": role,
                           "pdf_url": f"/api/pdf/{run_id}", "scorecard": res.scorecard, "stats": res.stats,
@@ -276,6 +287,13 @@ class JobStore:
                 return run_id, self.out / run_id
             except FileExistsError:
                 run_id, n = f"{base}-{n}", n + 1
+
+    def _base_run(self, swap: dict) -> dict:
+        base = str(swap.get("base_run", ""))
+        f = self.out / base / "run.json"
+        if not re.fullmatch(r"[\w.-]{1,80}", base) or not f.exists():
+            return {}
+        return json.loads(f.read_text(encoding="utf-8"))
 
     def _log_swap(self, swap: dict, new_meta: dict):
         """A manual swap is a pick: you preferred the new bullet, so the new run wins over its base."""
@@ -342,7 +360,7 @@ def short_role(role: str) -> str:
 
 
 def pdf_filename(bank_dict: dict, company: str, role: str) -> str:
-    """Krish_Bhagirath_Shopify_SoftwareEngineerIntern_Resume.pdf (pattern from settings)."""
+    """Jordan_Avery_Shopify_SoftwareEngineerIntern_Resume.pdf (pattern from settings)."""
     p = bank_dict["profile"]
     pattern = bank_dict.get("settings", {}).get("filename_pattern") or "{first}_{last}_{company}_{role}_Resume"
     parts = {"first": clean_name(p.get("first_name", "First")), "last": clean_name(p.get("last_name", "Last")),

@@ -147,8 +147,12 @@ async function handle(msg, sender) {
       return { ok: true };
     case "recallJob":
       return { ok: true, job: await recallJob(tabId) };
+    case "font":
+      return { ok: true, base64: toBase64(await (await fetch(chrome.runtime.getURL("instrument-sans.woff2"))).arrayBuffer()) };
+    case "page":
     case "pdfBytes": {
-      const r = await fetch(`${server}/api/pdf/${encodeURIComponent(msg.runId)}`, { headers: { "X-RT-Token": await token() } });
+      const what = msg.type === "page" ? `page/${encodeURIComponent(msg.runId)}?w=440` : `pdf/${encodeURIComponent(msg.runId)}`;
+      const r = await fetch(`${server}/api/${what}`, { headers: { "X-RT-Token": await token() } });
       if (!r.ok) return { ok: false, error: "Couldn't load the PDF." };
       return { ok: true, base64: toBase64(await r.arrayBuffer()) };
     }

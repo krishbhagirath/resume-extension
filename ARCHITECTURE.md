@@ -7,9 +7,28 @@
 | Chrome extension (MV3) | `extension/` | Finds postings, shows the button and panel, starts a job, polls it, downloads, attaches |
 | Local server (FastAPI) | `server/app.py` | Secured API on 127.0.0.1, web page, job store |
 | Pipeline | `server/tailor.py` + modules below | Posting → one-page PDF |
-| Web page | `ui/index.html`, `ui/app.js`, `ui/setup.js`, `ui/style.css` | First-time setup, new resume, experience editor, history, settings |
+| Web page | `ui/` (plain HTML, CSS and JavaScript, no build step) | First-time setup, new resume, finished resumes, experience editor, settings |
 | Bank | `data/experiences.yaml` | Your accomplishments (schema v2, validated by `server/bank.py`) |
 | Template | `templates/jakes/` | Your Overleaf (Jake's Resume) preamble with Jinja loops and spacing knobs |
+
+## The web page and the panel
+
+| File | What's in it |
+|---|---|
+| `ui/kit.js` | Small shared helpers: messages with Undo, dialogs, screen changes |
+| `ui/app.js` | Moving between screens, the New resume form, ranking engine, learning and settings |
+| `ui/resume.js` | A finished resume with its highlights, the editor beside it, the Resumes list, comparing two versions |
+| `ui/bank.js` | The Experience editor, importing and backups |
+| `ui/setup.js` | First-time setup |
+| `extension/motion.js` | Dragging, menus and gliding lists. The server also serves it to the web page, so both feel the same |
+| `extension/content.js` | The button and panel, inside a shadow root so a site's styles can't reach in |
+
+- **The page you see is the real PDF.** `GET /api/page/{id}?w=` returns its first page as a picture (`server/pageview.py`, drawn once and kept in the run folder). `GET /api/run/{id}/view` says what the job asked for, split into on the page, left off, and not in your experience, plus where each word is, so it can be highlighted.
+- **Editing a finished resume:** `POST /api/run/{id}/draft` reopens the preview it was built from, or plans a new one from the same posting and your earlier changes.
+- **Reordering** works with a mouse, touch, or the arrow keys on a focused handle. Motion is off when your system asks for reduced motion.
+- **The Experience screen saves by itself.** Those saves keep the backup from before you started editing, instead of replacing it every second.
+- **On a site with strict rules** the panel still works: its font and the page picture arrive from the extension as data, so nothing is loaded from the site's point of view.
+- **Font:** Instrument Sans, included under the SIL Open Font License (`ui/fonts/OFL.txt`, `extension/OFL.txt`).
 
 ## First-time setup (`ui/setup.js`)
 
@@ -73,6 +92,7 @@ States: `queued → analyzing → matching → selecting → rendering → optim
 - **Replacing a whole item:** `GET /api/run/{id}/items` lists the experiences and projects on the page and, per section, the unused visible items that could replace one. An item is marked `blocked` with strict lines on when every bullet has a short last line, and lists its `overlaps` with printed items. `POST /api/run/{id}/replace {out, in}`: `in` empty/null removes the item, letting the planner use the space; `"any"` picks the unused item in the same section with the highest built-in matcher score for the posting (sum of its 3 best bullets, no Claude call) and returns it as `replaced_with`; an item id puts in exactly that one. Same section only, and an item can't come in if it overlaps a different printed item. The request starts a job with `exclude_items`/`include_items` overrides merged from the base run. All four override lists (`include`, `exclude`, `include_items`, `exclude_items`) are part of the idempotency key and carry over between bullet swaps and item replacements. In `tailor.py` the excluded item's bullets are dropped and the included item is pinned. When the job finishes it logs a pick (`source: "swap"`, `swap.kind: "item"`, `action: remove|replace`, `chosen: auto|you`, reason `projects`). The extension doesn't download until you click Download, so you can check and replace items first.
 - **Batch edits (the extension's preview editor):** `GET /api/run/{id}/edit-options` returns, per section, the items on the page with their printed bullets and `spare` bullets (that item's unused ones), plus the unused items. `POST /api/run/{id}/edit {items: [{out, in}], bullets: [{out, in}]}` applies them all in one rebuild. Item `in` is an id, `"any"` or null (remove). Named picks are resolved first, so `"any"` never takes an item you named, and each `"any"` gets a distinct best fit. Bullet `in` is a spare of the same item or null. A batch is refused if it changes something twice, picks the same item or bullet twice, changes bullets of an item that's leaving, or brings in something that can't print or is the same work as an item staying. One pick is logged per batch (`swap.kind: "batch"`, each change with `applied`).
 - Bank files are never written by any of this.
+- **Learning from preview edits** (`server/habits.py`): counts, per experience or project, how many edited postings you added it to, kept it on or removed it from, using the `edit` and `swap` rows of `output/picks.jsonl`. `pull = (added + kept - removed) / (added + kept + removed + 3)`, and the planner multiplies that item's value by `e^(1.6 x pull)`, so about 0.2x to 5x. Pinned items and manual changes still win. Only named additions count, and items that fell off to make room don't count as removed. Each draft and run stores the pulls it was planned with (`learned`), so later edits never move an existing preview. `GET /api/learning` lists what was learned; `POST /api/learning {on?, forget?: id|"*"}` turns it off or forgets, kept in `output/learning.json`.
 - **Learned weights** (`tests/learn_weights.py`): one feature vector per resume (each score part summed over printed bullets, plus the short-last-line count). It fits `LogisticRegression(fit_intercept=False)` on `features(A) - features(B)` → winner, with each pick also added mirrored so swaps (always "B wins") don't bias it. Leave-one-out accuracy is compared with the hand-set weights scored as a linear model on the same features. Coverage is 1, `QUALITY_WEIGHTS` as set, and a short last line costs `(1 - SHORT_LINE_FACTOR)` × the mean bullet quality; evidence and recency are ungated there. If the learned weights win and there are ≥ `--min-picks` (15), they're written to `data/learned_weights.json` (git-ignored), scaled so the `QUALITY_WEIGHTS` total is unchanged, with negatives clamped to 0 and the short-line factor in 0.5–1.0. `planner.active_weights()` uses that file when it's present and valid (re-checked at most once a second), and `run.json` stats record `weights: learned | hand-set`. `LEARNED_WEIGHTS=<path>` points elsewhere and `LEARNED_WEIGHTS=off` ignores it; the test suite sets `off`.
 
 ## Security
@@ -93,7 +113,7 @@ States: `queued → analyzing → matching → selecting → rendering → optim
 
 ## Reference: the bank file
 
-Your bank is `data/experiences.yaml`, which git ignores. Every save keeps the previous version as `experiences.backup.yaml`. The Experience tab edits it; **More, Edit as a text file** opens it directly.
+Your bank is `data/experiences.yaml`, which git ignores. Every save keeps the previous version as `experiences.backup.yaml`. The Experience tab edits it; **…, Edit as a text file** opens it directly.
 
 - Put everything in it. One bullet = one accomplishment. More bullets means better matches.
 - `alt_of: <bullet id>` marks another wording of the same accomplishment; only one is ever used.
@@ -124,8 +144,8 @@ If an engine isn't available, the keyword matching is used and the page says so.
 
 ## Reference: comparing versions and learning from picks
 
-- **Make 2 versions** (New resume tab, shown when Claude ranking is on) builds the same posting twice: one ranked by Claude, one by the built-in matching only. Which is A and which is B is random. The two PDFs sit side by side. Tick what made the difference (projects, bullets, skills line, layout), click **A is better** or **B is better**, and it shows which was which.
-- **Swap** next to any printed bullet ("What's on the page") replaces it with another bullet from the same item and rebuilds the resume (still checked to one page). Swaps carry over if you swap again. With strict lines on, bullets with a short last line can't be swapped in.
+- **Make 2 versions** (New resume, shown when Claude ranking is on) builds the same posting twice: one ranked by Claude, one by the built-in matching only. Which is A and which is B is random. The two PDFs sit side by side. Tick what made the difference (projects, bullets, skills line, layout), click **A is better** or **B is better**, and it shows which was which.
+- **Use this instead**, in a point's menu, replaces it with another point from the same item (still checked to one page when the PDF is made). Changes carry over if you edit again. With strict lines on, bullets with a short last line can't be swapped in.
 - Every pick and every swap is saved to `output/picks.jsonl` with both resumes' scorecards and each printed bullet's score parts, ready for learning ranking weights from your choices later. A swap counts as "the new version is better, because of bullets". Posting text isn't copied into it.
 - **Learning from your picks:** `python tests/learn_weights.py` (needs `pip install -r requirements-dev.txt`) fits weights to your picks and compares them with the current hand-set ones. If they predict your picks better (leave-one-out, at least 15 usable picks), it writes `data/learned_weights.json`, and the planner uses it from the next resume on. Delete that file to go back. `--dry-run` only reports. `--source judge` (or `compare,swap`) trains on only those picks.
 - **Letting an LLM judge pick:** `python tests/judge_pairs.py` makes a Claude-ranked and a matcher-ranked resume for every saved posting (plus the sample postings), then has Sonnet grade each pair twice, as a senior engineer plus a senior recruiter, with A and B swapped the second time. Only verdicts that agree both times are logged, as `source: judge` picks. It never sees which side Claude ranked. It costs one Haiku ranking per posting and two Sonnet calls per pair, on your API key; answers are cached.
@@ -136,7 +156,7 @@ If an engine isn't available, the keyword matching is used and the page says so.
 ```
 pip install -r requirements-dev.txt
 python -m playwright install chromium   # once, for the extension tests
-python -m pytest -q                      # 212 tests, no AI service used
+python -m pytest -q                      # 218 tests, no AI service used
 TEST_BANK=example python -m pytest -q    # the same, with the sample bank instead of yours
 python tests/benchmark.py                # per-role timing / coverage / overlap table
 npm install && npm run check:ext         # type-check the extension (tsc --checkJs)
@@ -148,6 +168,9 @@ npm install && npm run check:ext         # type-check the extension (tsc --check
 - `test_pipeline`: mocked Claude (bogus ids, rejected rewordings, usage limit fallback), idempotency, cancel, compile errors, restart recovery.
 - `test_security`: Host/Origin/cross-site/token/pairing/CORS/path traversal/size limits against the real app.
 - `test_compare`: mocked Claude. Covers the matcher variant making no model call, variant in the idempotency key, run folder collisions, `/api/compare` → `/api/picks` (validation, the saved scorecards and score parts), and manual swaps (refusals, the auto-logged pick, swapping back, strict-lines blocking).
+- `test_habits`: what counts as added, kept or removed, one edit staying a nudge, off and forget, pins winning, and an edited preview not moving after it teaches the next one.
+- `test_pageview`: the page picture, where the highlights go, reopening a finished resume for changes, and what an automatic save backs up.
+- `test_company_names`: the employer and job title from made-up postings that copy real sites' quirks (slogans, legal entities, hiring-software names, run-together addresses, HTML escaped twice).
 - `test_judge`: `tests/judge_pairs.py` with a fake judge. Checks a consistent verdict is logged once (reruns skip it), a judge that always picks whatever is shown first produces a tie and nothing logged, dry runs and identical pairs log nothing, and the prompt never says which side Claude ranked.
 - `test_learn_weights`: synthetic picks from a known hidden taste. Checks the script recovers it and writes weights only when it beats the hand-set ones; too few picks, identical pairs and unreadable rows are skipped; the planner loads, validates and ignores the file as it should.
 - `test_extension`: the real unpacked extension in Chromium on synthetic Greenhouse, Lever, Workday (late render), LinkedIn (SPA navigation), Simplify, JSON-LD, non-job and malformed pages. It runs end to end through a real download and attach (checks the cover-letter box stays empty and nothing is submitted), and confirms a website's script can't reach the server.

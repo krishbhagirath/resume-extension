@@ -21,7 +21,7 @@ var RT_ATS = [
   { name: "workday", match: /myworkdayjobs\.com$|myworkdaysite\.com$/, jd: ['[data-automation-id="jobPostingDescription"]'], role: ['[data-automation-id="jobPostingHeader"]'], company: [], sub: true },
   { name: "ashby", match: /ashbyhq\.com$/, jd: ['[class*="descriptionText"]', '[class*="_description_"]'], role: ["h1"], company: [], slug: 0 },
   { name: "smartrecruiters", match: /smartrecruiters\.com$/, jd: ['[itemprop="description"]', ".job-sections"], role: ["h1"], company: [], slug: 0 },
-  { name: "icims", match: /icims\.com$/, jd: [".iCIMS_JobContent", ".iCIMS_Expandable_Text"], role: ["h1"], company: [] },
+  { name: "icims", match: /icims\.com$/, jd: [".iCIMS_JobContent", ".iCIMS_Expandable_Text"], role: ["h1"], company: [], sub: true },
   { name: "workable", match: /workable\.com$/, jd: ['[data-ui="job-description"]', "main"], role: ["h1"], company: [], slug: 0 },
   { name: "bamboohr", match: /bamboohr\.com$/, jd: [".BambooRich", "#js-careers-root"], role: ["h2", "h1"], company: [], sub: true },
   { name: "jobvite", match: /jobvite\.com$/, jd: [".jv-job-detail-description"], role: [".jv-header"], company: [], slug: 0 },
@@ -29,6 +29,8 @@ var RT_ATS = [
   { name: "glassdoor", match: /(^|\.)glassdoor\.[a-z.]+$/, jd: ['[class*="JobDetails_jobDescription"]', "#JobDescriptionContainer"], role: ['[data-test="job-title"]', "h1"], company: ['[data-test="employer-name"]'] },
   { name: "simplify", match: /(^|\.)simplify\.jobs$/, jd: ['[data-testid="job-description"]', '[class*="job-description"]', '[class*="JobDescription"]', "#job-description", "article", "main"],
     role: ['[data-testid="job-title"]', "h1"], company: ['[data-testid="company-name"]', 'a[href^="/c/"]', 'a[href*="simplify.jobs/c/"]'] },
+  { name: "rippling", match: /(^|\.)ats\.rippling\.com$/, jd: [], role: ["h1"], company: [], slug: 0 },
+  { name: "eightfold", match: /\.eightfold\.ai$/, jd: [], role: ["h1"], company: [], sub: true },
   { name: "waterlooworks", match: /waterlooworks|mosaic|mcmaster/, jd: ["#postingDiv", ".postings-table", "main"], role: ["h1"], company: [] },
 ];
 
@@ -49,6 +51,68 @@ function rtTitleCase(slug) {
   return decodeURIComponent(slug || "").replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim();
 }
 
+// Sites that host other companies' postings: their own name is never the employer.
+var RT_HOSTS = /linkedin|indeed|glassdoor|greenhouse|lever\b|workday|ashby|simplify|icims|smartrecruiters|workable|bamboohr|jobvite|rippling|oraclecloud|eightfold|avature|successfactors|taleo|jobright|ziprecruiter|wellfound|handshake|waterlooworks|ultipro|paylocity|dayforce|adp\.com/i;
+var RT_LEGAL = /[,\s]+(inc|incorporated|llc|ltd|limited|corp|corporation|co|plc|gmbh|ulc|lp|llp|s\.?a\.?)\.?\s*$/i;
+var RT_JOB_WORDS = /\b(intern(ship)?s?|co-?op|engineer(ing)?|developer|analyst|scientist|manager|associate|specialist|technician|position|opening|vacancy|job|summer|winter|fall|spring)\b/i;
+
+/** "Build your Career at Tesla" -> "Tesla", "Ford Global Career Site" -> "Ford", "Amazon.com Services LLC" -> "Amazon".
+ * @param {string} name */
+function rtCleanCompany(name) {
+  let n = rtClean(name).split("\n")[0]
+    .replace(/^at\s+(?=\S)/, "")          // "at Fabrikam", but not a company called "At Home"
+    .replace(/^(build (your|a) career|careers?|jobs?|work(ing)?|life|opportunities|join us|current openings)\s+(at|with)\s+/i, "")
+    .replace(/[\s|:–-]*\b((global|external|corporate|early)\s+)?(careers?|jobs?|job board|job search)(\s+(web)?(site|page|portal|home|cent(er|re)))?\s*$/i, "");
+  for (let i = 0; i < 2; i++) n = n.replace(RT_LEGAL, "");
+  return n.replace(/\.com services$/i, "").replace(/[\s.,|:–-]+$/, "").trim().slice(0, 80);
+}
+
+/** How the page itself spells a run-together name: "capitalone" -> "Capital One". "" when it never appears.
+ * @param {string} slug @param {string[]} texts */
+function rtRespell(slug, texts) {
+  const letters = slug.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (letters.length < 3 || letters.length > 40) return "";
+  const re = new RegExp("(?<![A-Za-z0-9])" + letters.split("").join("[ &.'’-]{0,3}") + "(?![A-Za-z0-9])", "gi");
+  for (const t of texts) {
+    /** @type {Map<string, number>} */
+    const seen = new Map();
+    for (const m of (t || "").match(re) || []) if (/^[A-Z0-9]/.test(m) && /[A-Z]/.test(m)) seen.set(m, (seen.get(m) || 0) + 1);
+    if (seen.size) return [...seen].sort((a, b) => b[1] - a[1])[0][0];
+  }
+  return "";
+}
+
+/** A name from a web address: "addepar1" -> "Addepar", "exacare-inc" -> "Exacare", spelled the page's way if it can be.
+ * @param {string} slug @param {string[]} texts */
+function rtFromSlug(slug, texts) {
+  let s = slug || "";
+  try { s = decodeURIComponent(s); } catch { /* keep it as it is */ }
+  s = s.replace(/[-_ ](inc|llc|ltd|corp|co)\.?$/i, "").replace(/([a-z])\d{1,2}$/i, "$1").replace(/(.{4})(operating)?llc$/i, "$1");
+  return rtRespell(s, texts) || rtTitleCase(s);
+}
+
+/** The company's own part of an address: "jobs.nexteraenergy.com" -> "nexteraenergy". "" on job-hosting sites. @param {string} host */
+function rtDomainName(host) {
+  const parts = host.replace(/^www\./, "").split(".");
+  while (parts.length > 1 && parts[parts.length - 1].length <= 3) parts.pop();        // .com, .co.uk
+  const last = parts.length > 1 && /^(jobs|careers|work|tech|example)$/.test(parts[parts.length - 1]) ? parts[parts.length - 2] : parts[parts.length - 1];
+  const name = (last || "").replace(/^(weare|joinus|join)(?=.{3})/, "").replace(/(.)(careers|jobs)$/, "$1");
+  return RT_HOSTS.test(host.split(".").slice(-2).join(".")) ? "" : name;
+}
+
+/** Workday gives the legal entity, often with an internal code ("CA01 NVIDIA Canada Dev. Inc."). The address has the
+ * everyday name, so use the part of the entity that matches it. @param {string} name @param {string} tenant */
+function rtWorkdayCompany(name, tenant) {
+  const n = name.replace(/^([A-Z]{1,3}\d{1,4}|\d{2,5})\s+(?=[A-Z])/, "");
+  const formal = n !== name || RT_LEGAL.test(n);
+  return (formal && rtRespell(tenant, [n])) || n;
+}
+
+/** Page furniture that some sites put in their heading, instead of the job title. @param {string} role */
+function rtBadRole(role) {
+  return !role || /skip to (main )?content|home ?page|cookie|^(careers?|jobs?|job details?|search|menu)$|^what to expect|consider before submitting/i.test(role);
+}
+
 /** Readable text of an element without page chrome. @param {Element | null} el */
 function rtText(el) {
   if (!el) return "";
@@ -61,8 +125,11 @@ function rtText(el) {
 
 /** @param {string} html */
 function rtHtmlToText(html) {
-  const d = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
-  return rtText(d.body);
+  const read = (/** @type {string} */ h) => rtText(new DOMParser().parseFromString(`<div>${h}</div>`, "text/html").body);
+  let t = read(html);
+  // some sites escape their HTML two or three times
+  for (let i = 0; i < 3 && /(<|&lt;)\/?(p|div|li|ul|br|span|strong|h\d)\b[^>]*?(>|&gt;)/i.test(t); i++) t = read(t);
+  return t;
 }
 
 /** How much this text looks like a complete posting (0..1), with reasons when it doesn't. @param {string} jd @param {string} source */
@@ -122,13 +189,15 @@ function extractJob(doc = document, loc = location) {
 
   // 3) Known job sites.
   const site = RT_ATS.find((s) => s.match.test(host));
+  let slug = "";     // the company's part of the address on a job site
   if (site) {
     if (!out.jd) { const t = first(site.jd); if (t.length > 200) { out.jd = t; out.source = site.name; kind = "adapter"; } }
     out.role = out.role || oneLine(first(site.role));
     out.company = out.company || oneLine(first(site.company));
     const parts = loc.pathname.split("/").filter(Boolean);
-    if (!out.company && site.slug !== undefined && parts[site.slug]) out.company = rtTitleCase(parts[site.slug]);
-    if (!out.company && site.sub) out.company = rtTitleCase(host.split(".")[0]);
+    slug = site.sub ? host.split(".")[0].replace(/^([a-z]*careers|[a-z]*jobs|external|intern)-/, "") : site.slug === undefined ? "" : parts[site.slug] === "embed" ? new URLSearchParams(loc.search).get("for") || "" : parts[site.slug] || "";
+    if (/^rippling recruiting$/i.test(out.company)) out.company = "";     // the hiring software, not the employer
+    if (site.name === "workday" && out.company) out.company = rtWorkdayCompany(out.company, slug);
   }
 
   // 4) Fallback: the smallest block that still holds the posting (avoids grabbing the whole page).
@@ -148,15 +217,29 @@ function extractJob(doc = document, loc = location) {
     if (best.length > 200) { out.jd = best; out.source = "page text"; kind = "heuristic"; }
   }
 
-  // Company from page metadata.
+  // Company from its part of a job site's address, then page metadata, then the site's own address.
+  if (!out.company && slug) out.company = rtFromSlug(slug, [doc.title || "", out.jd]);
+  out.company = rtCleanCompany(out.company);
   if (!out.company) {
     const og = doc.querySelector('meta[property="og:site_name"]')?.getAttribute("content") || "";
     const title = doc.title || "";
-    const m = title.match(/ at ([^|\-–]+)/i) || title.match(/^([^|\-–]+?)\s[-–|]/);
-    out.company = rtClean(og && !/linkedin|indeed|glassdoor|greenhouse|lever|workday|ashby|simplify/i.test(og) ? og : m ? m[1] : "");
+    const domain = rtDomainName(host);
+    const guesses = [
+      RT_HOSTS.test(og) ? "" : og,
+      title.match(/ at ([^|\-–]+)/i)?.[1] || "",
+      rtRespell(domain, [title, out.jd]),
+      title.match(/^([^|\-–]+?)\s[-–|]/)?.[1] || "",
+      rtTitleCase(domain),
+    ].map(rtCleanCompany);
+    out.company = guesses.find((g) => g && !RT_JOB_WORDS.test(g) && !RT_HOSTS.test(g)) || "";
   }
-  out.company = out.company.replace(/\s*(careers|jobs|job board)$/i, "").slice(0, 80);
-  out.role = (out.role || oneLine(text("h1"))).slice(0, 120);
+  if (rtBadRole(out.role)) {
+    const heads = [...doc.querySelectorAll("h1, h2")].slice(0, 12).map((h) => oneLine(rtText(h)));
+    const og = doc.querySelector('meta[property="og:title"]')?.getAttribute("content") || "";
+    const h1 = oneLine(text("h1"));
+    out.role = !rtBadRole(h1) ? h1 : [...heads, og.split("|")[0], (doc.title || "").split("|")[0]].map(oneLine).find((r) => !rtBadRole(r) && RT_JOB_WORDS.test(r)) || "";
+  }
+  out.role = out.role.slice(0, 120);
   out.jd = out.jd.slice(0, 20000);
   const q = rtConfidence(out.jd, kind);
   out.confidence = out.jd ? q.confidence : 0;

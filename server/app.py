@@ -36,10 +36,13 @@ load_dotenv(ENV_FILE)
 import analyzer  # noqa: E402
 import bank as bankmod  # noqa: E402
 import drafts  # noqa: E402
+import habits  # noqa: E402
 import importer  # noqa: E402
 import layout  # noqa: E402
+import lexicon  # noqa: E402
 import linefit  # noqa: E402
 import llm  # noqa: E402
+import pageview  # noqa: E402
 import picks  # noqa: E402
 import pipeline  # noqa: E402
 import render  # noqa: E402
@@ -86,7 +89,8 @@ def _paired() -> str:
 
 
 OPEN_PATHS = {"/api/health", "/api/pair"}
-NAV_GET = re.compile(r"^/api/(pdf|overleaf)/")  # opened as browser tabs (no custom headers possible)
+BOLD = re.compile(r"\\textbf\{([^{}]*)\}")
+NAV_GET = re.compile(r"^/api/(pdf|page|overleaf)/")  # browser tabs and pictures (no custom headers possible)
 
 
 @app.middleware("http")
@@ -509,6 +513,7 @@ def get_bank_json():
 class BankBody(BaseModel):
     bank: dict
     version: str | None = None
+    autosave: bool = False       # saved while you type: keep the backup from before you started
 
 
 def _check_version(version: str | None):
@@ -527,7 +532,7 @@ def _check_version(version: str | None):
 def put_bank_json(body: BankBody):
     _check_version(body.version)
     try:
-        b = bankmod.save(BANK_PATH, body.bank)
+        b = bankmod.save(BANK_PATH, body.bank, body.autosave)
     except bankmod.ValidationError as e:
         raise HTTPException(422, {"message": "Not saved: fix the highlighted problems.", "errors": bankmod.format_errors(e)})
     data = bankmod.to_dict(b)
@@ -635,6 +640,34 @@ def usage():
         o["per_resume"] = {"input_tokens": round(o["input_tokens"] / n), "output_tokens": round(o["output_tokens"] / n),
                            "claude_calls": round(o["claude_calls"] / n, 2)}
     return out
+
+
+# ---------------------------------------------------------------- learning from your edits
+
+def _titles(bank: dict) -> dict[str, dict]:
+    return {it["id"]: _item_info(it, s) for s in ("experiences", "projects") for it in bank.get(s, [])}
+
+
+@app.get("/api/learning")
+def learning():
+    """What your changes to past previews taught Resumax, strongest first."""
+    info = _titles(_bank_or_400())
+    rows = [info[i] | c | {"pull": habits.pull(c)} for i, c in habits.counts(OUTPUT_DIR).items() if i in info]
+    rows = sorted((r for r in rows if r["pull"]), key=lambda r: -abs(r["pull"]))
+    return {"on": habits.state(OUTPUT_DIR)["on"], "items": rows}
+
+
+class LearningBody(BaseModel):
+    on: bool | None = None
+    forget: str | None = Field(None, max_length=120)     # an item id, or "*" for everything
+
+
+@app.post("/api/learning")
+def set_learning(body: LearningBody):
+    if body.forget and body.forget != "*" and body.forget not in _titles(_bank_or_400()):
+        raise HTTPException(400, "That experience or project isn't in your bank.")
+    habits.update(OUTPUT_DIR, on=body.on, forget=body.forget)
+    return learning()
 
 
 # ---------------------------------------------------------------- runs
@@ -801,7 +834,9 @@ def _rank_unused(m: dict, bank: dict, candidates: list[dict]) -> list[dict]:
     by_item: dict[str, list[float]] = {}
     for c in cands:
         by_item.setdefault(c.item_id, []).append(c.score)
-    return sorted(candidates, key=lambda i: -sum(sorted(by_item.get(i["id"], [0.0]), reverse=True)[:3]))
+    learned = m.get("learned") or {}
+    return sorted(candidates, key=lambda i: -habits.factor(learned.get(i["id"], 0.0))
+                  * sum(sorted(by_item.get(i["id"], [0.0]), reverse=True)[:3]))
 
 
 def _best_unused(m: dict, bank: dict, candidates: list[dict]) -> dict:
@@ -981,9 +1016,21 @@ def _draft_or_404(draft_id: str) -> dict:
 
 
 def _draft_payload(d: dict, bank: dict) -> dict:
+    titles = {i: v["title"] for i, v in _titles(bank).items()}
+    texts = {b["id"]: b["text"] for s in ("experiences", "projects") for i in bank.get(s, []) for b in i["bullets"]}
+    asks = d.get("asks") or {"total": 0, "shown": []}
+    for s in ("experiences", "projects"):
+        for b in (b for i in d["preview"][s] for b in i["bullets"]):
+            # what to put in the box when you reword it (bold kept), and where the asked-for words are
+            b["raw"] = b["text"] if b.get("edited") else bankmod.plain(BOLD.sub(r"**\1**", texts.get(b["id"], b["text"])))
+            shown = b["text"] = b["text"].replace("**", "")
+            b["marks"] = sorted([start, end] for skill, start, end in lexicon.skill_spans(shown) if skill in asks["shown"])
     return {"id": d["id"], "rev": d["rev"], "company": d["company"], "role": d["role"], "variant": d["variant"],
             "mode": d["mode"], "preview": d["preview"], "options": _editor_options(d, bank),
-            "changed": bool(d.get("changes")), "built": d.get("built"), "stats": d.get("stats") or {}}
+            "changed": bool(d.get("changes")), "unbuilt": (d.get("built") or {}).get("rev") != d["rev"], "built": d.get("built"), "stats": d.get("stats") or {},
+            "asks": {"total": asks["total"], "shown": len(asks["shown"])},
+            "learned": {k: [titles[i] for i in ids if i in titles]
+                        for k, ids in ((d.get("stats") or {}).get("learned") or {}).items()}}
 
 
 @app.get("/api/drafts/{draft_id}")
@@ -1143,6 +1190,7 @@ def build_draft(draft_id: str):
     _bank_or_400()
     job = store.start({"mode": "build", "draft_id": d["id"], "rev": d["rev"], "jd": d["jd"], "company": d["company"],
                        "role": d["role"], "url": d.get("url", ""), "variant": d.get("variant") or "claude",
+                       "rephrase": d.get("rephrase"),
                        "force_text": True, "source": "draft"})
     return job.public()
 
@@ -1156,6 +1204,47 @@ def get_pdf(run_id: str, download: bool = False):
         raise HTTPException(404, "Not found")
     return FileResponse(f, media_type="application/pdf", filename=meta["filename"],
                         content_disposition_type="attachment" if download else "inline")
+
+
+@app.get("/api/page/{run_id}")
+def page_picture(run_id: str, w: int = 1600):
+    """The first page as a picture. A finished resume never changes, so the browser may keep it."""
+    d = _run_dir(run_id)
+    pdf = d / _meta(run_id)["filename"]
+    if not pdf.exists():
+        raise HTTPException(404, "Not found")
+    return FileResponse(pageview.picture(d, pdf, w), media_type="image/png",
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@app.get("/api/run/{run_id}/view")
+def run_view(run_id: str):
+    """What the page shows for this job: the words to highlight, and what was asked for, shown and missing."""
+    m = _meta(run_id)
+    try:
+        names = {i: v["org"] or v["title"] for i, v in _titles(_bank_or_400()).items()}
+    except HTTPException:
+        names = {}                 # a bank with errors doesn't stop you looking at a finished resume
+    needs = pageview.needs(m, names)
+    pdf = _run_dir(run_id) / m["filename"]
+    found = pageview.marks(pdf, [n["skill"] for n in needs["shown"]]) if pdf.exists() else []
+    return needs | {"marks": found}
+
+
+@app.post("/api/run/{run_id}/draft")
+def draft_from_run(run_id: str):
+    """Opens a finished resume for changes. Returns the draft, or a job that plans one when it was made
+    without a preview (it starts from the same posting and your earlier changes)."""
+    m, bank = _meta(run_id), _bank_or_400()
+    if not m.get("jd"):
+        raise HTTPException(400, "This resume was saved without its job posting, so it can't be changed.")
+    d = drafts.from_run(OUTPUT_DIR, bank, m)
+    if d:
+        return {"draft": _draft_payload(d, bank)}
+    job = store.start({"jd": m["jd"], "company": m.get("company", ""), "role": m.get("role", ""), "url": m.get("url", ""),
+                       "mode": "plan", "force": True, "force_text": True, "variant": m.get("variant") or "claude",
+                       **(m.get("overrides") or {}), "swap": {"base_run": run_id}})
+    return {"job": job.public()}
 
 
 @app.get("/api/overleaf/{run_id}", response_class=HTMLResponse)
@@ -1183,22 +1272,35 @@ def open_in_overleaf(run_id: str):
 <script>document.getElementById("f").submit()</script>"""
 
 
+_rows: dict[str, dict] = {}        # a finished run's row never changes, so each file is read once
+
+
+def _history_row(f: Path) -> dict | None:
+    if f.parent.name not in _rows:
+        try:
+            m = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        sc, an = m.get("scorecard") or {}, m.get("analysis") or {}
+        sel = m.get("selection") or {}
+        _rows[f.parent.name] = {k: m.get(k) for k in ("id", "filename", "company", "role", "url", "mode", "created", "draft_id")} | {
+            "coverage": sc.get("supported_coverage"), "one_page": sc.get("one_page"),
+            "shown": len(sc.get("covered") or []), "asked": len({r["skill"] for r in an.get("requirements") or []}),
+            "items": [e["id"] for s in ("experiences", "projects") for e in sel.get(s, []) if e.get("bullet_ids")],
+            "roles": (an.get("primary_roles") or [])[:2],
+            "compiles": (m.get("stats") or {}).get("compiles"), "seconds": (m.get("stats") or {}).get("seconds")}
+    return _rows[f.parent.name]
+
+
 @app.get("/api/history")
 def history(limit: int = 100):
     runs = []
     if OUTPUT_DIR.exists():
         for d in sorted(OUTPUT_DIR.iterdir(), reverse=True):
             f = d / "run.json"
-            if d.is_dir() and f.exists():
-                try:
-                    m = json.loads(f.read_text(encoding="utf-8"))
-                except Exception:
-                    continue
-                sc = m.get("scorecard") or {}
-                runs.append({k: m.get(k) for k in ("id", "filename", "company", "role", "url", "mode", "created")}
-                            | {"coverage": sc.get("supported_coverage"), "one_page": sc.get("one_page"),
-                               "compiles": (m.get("stats") or {}).get("compiles"),
-                               "seconds": (m.get("stats") or {}).get("seconds")})
+            row = _history_row(f) if d.is_dir() and f.exists() else None
+            if row:
+                runs.append(row)
             if len(runs) >= limit:
                 break
     return runs
@@ -1211,6 +1313,12 @@ def history(limit: int = 100):
 def index():
     page = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
     return page.replace("__RT_TOKEN__", TOKEN)
+
+
+@app.get("/motion.js")
+def motion():
+    """Dragging, menus and gliding lists: one file, used by this page and by the extension's panel."""
+    return FileResponse(ROOT / "extension" / "motion.js", media_type="text/javascript")
 
 
 app.mount("/", StaticFiles(directory=ROOT / "ui", html=False), name="ui")

@@ -4,116 +4,128 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="rt-token" content="__RT_TOKEN__">
+<meta name="color-scheme" content="light dark">
 <title>Resumax</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Crect width='22' height='22' rx='5' fill='%23FFE14D'/%3E%3Cpath d='M5 6.5h12M5 11h12M5 15.5h12' stroke='%2318202E' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect width='26' height='26' rx='6' fill='%23FFE14D'/%3E%3Cpath d='M6 8h14M6 13h14M6 18h8.5' stroke='%2314161A' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
-  <span class="brand"><span class="logo" aria-hidden="true"><i></i></span>Resumax</span>
-  <nav role="tablist" aria-label="Sections">
-    <button role="tab" data-view="tailor" aria-selected="true">New resume</button>
-    <button role="tab" data-view="bank" aria-selected="false">Experience</button>
-    <button role="tab" data-view="history" aria-selected="false">History</button>
-    <button role="tab" data-view="settings" aria-selected="false">Settings</button>
-  </nav>
-  <ol class="steps-nav" id="stepsNav" aria-label="Setup steps" hidden></ol>
-  <div id="status"><span class="dot"></span><span>Connecting…</span></div>
-</header>
-<div class="samplebar" id="sampleBar" hidden><span>You're looking around with a made-up person's experience.</span><button type="button" id="leaveSample">Set up your own</button></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-case" viewBox="0 0 24 24"><path d="M4 7h16v12H4zM9 7V4h6v3M4 12h16"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><path stroke-width="3" d="M6 12h.01M12 12h.01M18 12h.01"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h3L19 8l-3-3L5 16z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path stroke-width="2.6" d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M4 20h16M7 16l-1-4 9-9 5 5-9 9z"/></symbol>
+</defs></svg>
 
-<main>
+<aside id="side">
+  <a class="brand" href="#new" data-view="new" aria-label="Resumax, new resume"><span class="logo" aria-hidden="true"><b></b><b></b><b></b></span>Resumax</a>
+  <nav aria-label="Main">
+    <span class="nav-pill" aria-hidden="true"></span>
+    <a href="#new" data-view="new"><svg class="ic"><use href="#i-plus"/></svg><span>New resume</span></a>
+    <a href="#resumes" data-view="resumes"><svg class="ic"><use href="#i-doc"/></svg><span>Resumes</span><em id="navCount"></em></a>
+    <a href="#experience" data-view="experience"><svg class="ic"><use href="#i-case"/></svg><span>Experience</span></a>
+    <a href="#settings" data-view="settings"><svg class="ic"><use href="#i-tune"/></svg><span>Settings</span></a>
+  </nav>
+  <div id="status" role="status"><span class="dot"></span><div><b>Connecting…</b></div></div>
+</aside>
+
+<header id="setupBar">
+  <span class="brand"><span class="logo" aria-hidden="true"><b></b><b></b><b></b></span>Resumax</span>
+  <ol class="steps-nav" id="stepsNav" aria-label="Setup steps" hidden></ol>
+  <span class="private"><svg class="ic"><use href="#i-lock"/></svg>Everything stays on this computer</span>
+</header>
+
+<main id="main">
+  <div class="samplebar" id="sampleBar" hidden><span>You're looking around with a made-up person's experience.</span><button type="button" id="leaveSample">Set up your own</button></div>
+
   <!-- ======================= First-time setup (filled in by setup.js) ======================= -->
   <section id="setup" hidden></section>
 
   <!-- ======================= New resume ======================= -->
-  <section class="view" id="view-tailor" hidden>
-    <div class="card start" id="start" hidden></div>
-    <div class="desk">
-      <form class="posting" id="form">
-        <h2>Which job is this for?</h2>
-        <div>
-          <div class="labelrow"><label for="jd">Job posting</label><button type="button" id="trySample">Use an example posting</button></div>
-          <textarea id="jd" placeholder="Paste the whole posting here, including the requirements" maxlength="60000" style="margin-top:5px"></textarea>
-        </div>
-        <div class="row">
-          <label>Company <input id="company" placeholder="Read from the posting" autocomplete="off" maxlength="120"></label>
-          <label>Role <input id="role" placeholder="Read from the posting" autocomplete="off" maxlength="200"></label>
-        </div>
-        <label class="inline" data-ai hidden><input type="checkbox" id="rephrase"> <span>Allow light rewording of a few points. Facts and numbers are checked against yours.</span></label>
-        <div class="actions">
-          <button class="primary" id="go" type="submit">Make resume</button>
-          <button class="quiet" id="go2" type="button" data-ai hidden title="One ranked by Claude and one by the built-in matching, in random order, so you can judge which is better.">Make 2 versions</button>
-          <button class="quiet" id="cancel" type="button" hidden>Cancel</button>
-        </div>
-        <p class="hint">Every line comes from your own experience. Nothing is made up.</p>
-        <p class="error" id="err" role="alert"></p>
-        <div class="card" id="progress" hidden><ol class="steps" id="steps"></ol></div>
-      </form>
-      <div id="proof"><div class="empty"><div class="blank" aria-hidden="true"><i style="width:60%;margin:0 auto 6px"></i><i style="width:35%"></i><i></i><i class="hl" style="width:80%"></i><i></i><i style="width:35%;margin-top:6px"></i><i class="hl" style="width:92%"></i><i></i><i style="width:70%"></i></div>
-        <p>Your finished page shows up here, with the reason each point was picked.</p></div></div>
+  <section class="view home" id="view-new" hidden>
+    <h1>What are you applying to?</h1>
+    <p class="lede">Paste the posting and Resumax builds the page from your own experience.</p>
+    <div class="start" id="start" hidden></div>
+    <form class="composer" id="form" autocomplete="off">
+      <textarea id="jd" aria-label="Job posting" placeholder="Paste the whole job posting here, including the requirements" maxlength="60000"></textarea>
+      <div class="cbar">
+        <label class="pill" title="Company"><span class="mono" id="coMono" hidden></span><span class="sr">Company</span><input id="company" placeholder="Company" maxlength="120"></label>
+        <label class="pill" title="Role"><span class="sr">Role</span><input id="role" placeholder="Role" maxlength="200"></label>
+        <button class="link" type="button" id="trySample">Use an example posting</button>
+        <span class="grow"></span>
+        <button class="btn2" id="go2" type="button" data-ai hidden title="One ranked by Claude and one by the built-in matching, in random order, so you can judge which is better.">Make 2 versions</button>
+        <button class="btn" id="go" type="submit">Make resume</button>
+      </div>
+    </form>
+    <label class="inline" data-ai hidden style="margin-top:14px"><input type="checkbox" id="rephrase"> <span>Allow light rewording of a few points. Facts and numbers are checked against yours.</span></label>
+    <p class="error" id="err" role="alert"></p>
+    <div id="recentBox" hidden>
+      <div class="sech"><h2>Recent resumes</h2><a href="#resumes" data-view="resumes">See all</a></div>
+      <div class="recents" id="recents"></div>
     </div>
   </section>
 
-  <!-- ======================= Experience bank ======================= -->
-  <section class="view" id="view-bank" hidden>
-    <h1 class="page-title" style="margin-bottom:4px">Your experience</h1>
-    <p class="hint">Add everything you've done, even the small things. Resumax picks what fits each job. Two stars around a word, like **Python**, make it bold.</p>
-    <div class="bankbar">
-      <input type="search" id="q" placeholder="Search your experience" aria-label="Search your experience">
-      <select id="filter" aria-label="Show">
-        <option value="">Show everything</option><option value="experiences">Experience</option><option value="projects">Projects</option>
-        <option value="pinned">Always included</option><option value="hidden">Never included</option><option value="short">Points that end in a short line</option>
-      </select>
-      <button class="quiet" id="importPdfBtn" type="button">Add from a resume PDF</button>
-      <input type="file" id="importPdf" accept="application/pdf" hidden>
-      <details class="menu"><summary>More</summary><div class="card">
-        <span role="tablist" aria-label="Editing mode" id="bankModes" style="display:contents">
-          <button class="ghost" role="tab" data-mode="cards" aria-selected="true" type="button">Edit with forms</button>
-          <button class="ghost" role="tab" data-mode="yaml" aria-selected="false" type="button">Edit as a text file (YAML)</button>
-        </span>
-        <a class="ghost" id="exportJson" href="#">Save a backup copy</a>
-        <button class="ghost" id="importJsonBtn" type="button">Load a backup copy</button>
-      </div></details>
-      <input type="file" id="importJson" accept="application/json,.json" hidden>
-      <span id="saveState" role="status">Loading…</span>
-      <button class="primary" id="saveBank" type="button">Save</button>
-    </div>
-    <div id="importPanel"></div>
-    <div id="errPanel"></div>
-    <div class="editor" id="editor"></div>
-    <div id="yamlBox" hidden>
-      <p class="hint" style="margin-bottom:8px">This is the file itself: <code>data/experiences.yaml</code>. Comments are kept, and a backup is made on every save.</p>
-      <textarea id="yaml" spellcheck="false" aria-label="Experience bank as YAML"></textarea>
-    </div>
+  <!-- ======================= Your resumes ======================= -->
+  <section class="view list" id="view-resumes" hidden>
+    <div class="lh"><h1>Resumes</h1>
+      <label class="srch"><svg class="ic"><use href="#i-search"/></svg><input type="search" id="histQ" placeholder="Search company or role" aria-label="Search company or role"></label>
+      <a class="btn" href="#new" data-view="new"><svg class="ic"><use href="#i-plus"/></svg>New resume</a></div>
+    <div class="rows" id="hist"></div>
   </section>
 
-  <!-- ======================= History ======================= -->
-  <section class="view" id="view-history" hidden>
-    <h1 class="page-title">Resumes you've made</h1>
-    <div class="card scroll"><table>
-      <thead><tr><th>Made</th><th>Company</th><th>Role</th><th>Job's needs shown</th><th>File</th><th><span class="sr">Posting</span></th></tr></thead>
-      <tbody id="hist"></tbody>
-    </table></div>
-    <details id="usageBox" style="margin-top:20px" hidden><summary>Claude usage</summary><div class="score" id="usage"></div></details>
+  <!-- ======================= One resume (also while it's being made) ======================= -->
+  <section class="view res" id="view-resume" hidden></section>
+
+  <!-- ======================= Experience ======================= -->
+  <section class="view exp" id="view-experience" hidden>
+    <div class="el">
+      <div class="lh"><h1>Experience</h1>
+        <button class="btn2 sm" type="button" id="bankAdd" aria-haspopup="menu"><svg class="ic"><use href="#i-plus"/></svg>Add</button>
+        <button class="iconbtn" type="button" id="bankMore" aria-haspopup="menu" aria-label="More options"><svg class="ic"><use href="#i-dots"/></svg></button></div>
+      <label class="srch"><svg class="ic"><use href="#i-search"/></svg><input type="search" id="q" placeholder="Search your experience" aria-label="Search your experience"></label>
+      <div class="filterbar" id="filterBar" hidden></div>
+      <div id="itemList"></div>
+    </div>
+    <div class="ed" id="editor"></div>
+    <input type="file" id="importPdf" accept="application/pdf" hidden>
+    <input type="file" id="importJson" accept="application/json,.json" hidden>
   </section>
 
   <!-- ======================= Settings ======================= -->
-  <section class="view" id="view-settings" hidden>
-    <h1 class="page-title">Settings</h1>
-    <div class="settings">
-      <div class="card panel">
-        <h3>How your points are ranked</h3>
-        <div class="stack" id="engineBox"></div>
-        <div class="actions"><button class="primary" id="saveEngine" type="button">Save ranking</button> <span class="hint" id="engineMsg" role="status"></span></div>
+  <section class="view settings" id="view-settings" hidden>
+    <h1>Settings</h1>
+    <div class="set" id="learning">
+      <div><h2>What it learned from your edits</h2>
+        <p class="hint">When you add or remove an experience or project on a resume, Resumax leans that way next time. A strong match for the job can still win. This stays on your computer.</p></div>
+      <div class="stack">
+        <label class="switch"><input type="checkbox" id="learnOn" role="switch"><i aria-hidden="true"></i><span>Learn from my edits</span></label>
+        <div id="learnList"></div>
+        <p class="hint" id="learnMsg" role="status"></p>
       </div>
-      <div class="card panel">
-        <h3>Chrome extension</h3>
-        <p class="hint" id="pairInfo">…</p>
-        <div class="actions"><button class="quiet" id="connectChrome" type="button">Show how to connect it</button><button class="ghost" id="resetPair" type="button">Disconnect it</button></div>
-      </div>
-      <div class="card panel" id="settingsForm">
-        <h3>What goes on the page</h3>
+    </div>
+    <div class="set">
+      <div><h2>How your points are ranked</h2><p class="hint">Every way only picks from what you wrote.</p></div>
+      <div class="stack"><div class="stack" id="engineBox"></div>
+        <div class="actions"><button class="btn" id="saveEngine" type="button">Save ranking</button> <span class="hint" id="engineMsg" role="status"></span></div>
+        <details id="usageBox" hidden><summary>Claude usage</summary><div class="usage" id="usage"></div></details></div>
+    </div>
+    <div class="set" id="settingsForm">
+      <div><h2>What goes on the page</h2><p class="hint">Used for the next resume you make. <span id="settingsMsg" role="status"></span></p></div>
+      <div class="stack">
         <div class="grid">
           <label>Most experiences <input type="number" min="1" max="8" data-s="max_experiences"></label>
           <label>Most projects <input type="number" min="0" max="8" data-s="max_projects"></label>
@@ -126,28 +138,36 @@
           <label class="w2">Page design <select data-s="template" id="tplSelect"></select></label>
           <label class="w4">File name <input data-s="filename_pattern" placeholder="{first}_{last}_{company}_{role}_Resume"></label>
         </div>
-        <label class="inline"><input type="checkbox" data-s="strict_lines"> <span>Skip points that would leave a word or two alone on a second line</span></label>
-        <label class="inline" data-ai hidden><input type="checkbox" data-s="rephrase"> <span>Allow light rewording. Each change must keep your numbers, add no new facts and fit its line, or your wording is kept.</span></label>
+        <label class="switch"><input type="checkbox" role="switch" data-s="strict_lines"><i aria-hidden="true"></i><span>Skip points that would leave a word or two alone on a second line</span></label>
+        <label class="switch" data-ai hidden><input type="checkbox" role="switch" data-s="rephrase"><i aria-hidden="true"></i><span>Allow light rewording. Each change must keep your numbers, add no new facts and fit its line, or your wording is kept.</span></label>
         <details><summary>More page settings</summary>
-          <div class="grid" style="margin:12px 0">
+          <div class="grid" style="margin:14px 0">
             <label class="w2">How full a point's last line must be (0 to 1) <input type="number" min="0" max="1" step="0.05" data-s="min_last_line_fill"></label>
             <label class="w2">Most rewordings per resume <input type="number" min="0" max="10" data-s="max_rephrase"></label>
           </div>
-          <label class="inline"><input type="checkbox" data-s="latex_bullets"> <span>Points may contain formatting such as bold. Leave this on unless your points have stray symbols in them.</span></label>
+          <label class="switch"><input type="checkbox" role="switch" data-s="latex_bullets"><i aria-hidden="true"></i><span>Points may contain formatting such as bold. Leave this on unless your points have stray symbols in them.</span></label>
         </details>
-        <div class="actions"><button class="primary" id="saveSettings" type="button">Save page settings</button> <span class="hint" id="settingsMsg" role="status"></span></div>
       </div>
-      <details><summary>Something not working?</summary>
-        <div class="card panel" style="margin-top:10px">
-          <p class="hint">This is what Resumax sees right now. Copy it into a GitHub issue if you need help, and remove anything private first.</p>
-          <div class="actions"><button class="quiet" id="loadDiag" type="button">Show details</button></div>
-          <pre class="diag" id="diag" hidden></pre>
-        </div>
-      </details>
+    </div>
+    <div class="set">
+      <div><h2>Chrome extension</h2><p class="hint" id="pairInfo">…</p></div>
+      <div class="actions"><button class="btn2" id="connectChrome" type="button">Show how to connect it</button><button class="btn2" id="resetPair" type="button">Disconnect it</button></div>
+    </div>
+    <div class="set">
+      <div><h2>Something not working?</h2><p class="hint">This shows what Resumax sees right now. Copy it into a GitHub issue if you need help, and remove anything private first.</p></div>
+      <div><button class="btn2" id="loadDiag" type="button">Show details</button><pre class="diag" id="diag" hidden></pre></div>
     </div>
   </section>
 </main>
+
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="live" class="sr" aria-live="assertive"></div>
+<script src="/motion.js"></script>
+<script src="/kit.js"></script>
 <script src="/app.js"></script>
+<script src="/resume.js"></script>
+<script src="/bank.js"></script>
 <script src="/setup.js"></script>
 </body>
 </html>
