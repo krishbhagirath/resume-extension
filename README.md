@@ -78,4 +78,4 @@ Resumax is a Chrome extension (Manifest V3) and a local FastAPI server. [ARCHITE
 
 ## License
 
-[MIT](LICENSE). The resume layout is based on [Jake Gutierrez's template](https://github.com/jakegut/resume), also MIT. The app's typeface is [Instrument Sans](https://github.com/Instrument/instrument-sans), under the [SIL Open Font License](ui/fonts/OFL.txt).
+[MIT](LICENSE). The resume layout is based on [Jake Gutierrez's template](https://github.com/jakegut/resume). That and the app's typeface are credited in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
