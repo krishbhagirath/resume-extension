@@ -44,6 +44,9 @@
     mark: "M4 20h16M7 16l-1-4 9-9 5 5-9 9z", down: "M12 4v11M7 11l5 5 5-5M5 20h14", doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6", clip: "M8 12l6-6a3.5 3.5 0 0 1 5 5l-8 8a5 5 0 0 1-7-7l7-7" };
   const SPRITE = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(ICONS).map(([k, d]) => `<symbol id="i-${k}" viewBox="0 0 24 24"><path d="${d}"/></symbol>`).join("")}
     <symbol id="i-dots" viewBox="0 0 24 24"><path stroke-width="3" d="M6 12h.01M12 12h.01M18 12h.01"/></symbol><symbol id="i-grip" viewBox="0 0 24 24"><path stroke-width="2.6" d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></symbol></defs></svg>`;
+  // The floating button: a small resume with one line highlighted
+  const SHEET = `<svg class="sheet" viewBox="0 0 46 56" fill="none" stroke-linecap="round" aria-hidden="true"><path d="M8 1h21l16 16v31a7 7 0 0 1-7 7H8a7 7 0 0 1-7-7V8a7 7 0 0 1 7-7z" fill="#fff" stroke="#14161A" stroke-opacity=".18"/><path d="M29 1v11a5 5 0 0 0 5 5h11z" fill="#DDE1E6"/>
+    <path d="M10 14.5h11" stroke="#14161A" stroke-width="3.2"/><path class="hl" d="M10 27.5h26" stroke="#FFE14D" stroke-width="10" stroke-linecap="butt"/><path d="M11 27.5h24M11 37h24M11 44.5h14" stroke="#14161A" stroke-width="2.6"/></svg>`;
   const STYLE = `
   :host { all: initial; }
   [hidden] { display: none !important; }
@@ -69,10 +72,17 @@
   .iconbtn { width: 32px; height: 32px; border-radius: 9px; display: inline-grid; place-items: center; color: var(--mut); flex: none; transition: background .15s; } .iconbtn:hover, .iconbtn[aria-expanded=true] { background: var(--soft); color: var(--ink); }
   .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: s .7s linear infinite; flex: none; vertical-align: -2px; } @keyframes s { to { transform: rotate(1turn); } }
 
-  .pillbox { position: relative; display: flex; }
-  .pill { display: flex; align-items: center; gap: 9px; background: #14161A; color: #fff; border-radius: 13px; padding: 9px 16px 9px 10px; font-size: 14.5px; font-weight: 600; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 10px 26px -6px rgba(20,22,26,.45); touch-action: none; user-select: none; transition: transform .18s var(--ease); animation: up .3s var(--ease); }
-  .pill:hover { transform: translateY(-2px); } .pill.dragging { cursor: grabbing; transform: scale(1.03); }
-  .dismiss { position: absolute; top: -8px; left: -8px; z-index: 1; width: 22px; height: 22px; border-radius: 50%; background: var(--bg); color: var(--mut); box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(20,22,26,.2); display: grid; place-items: center; opacity: 0; transition: opacity .15s; } .dismiss .ic { width: 12px; height: 12px; stroke-width: 2.4; } .pillbox:hover .dismiss, .dismiss:focus-visible { opacity: 1; }
+  .pillbox { position: relative; display: flex; width: max-content; margin-left: auto; }
+  .pill { position: relative; width: 46px; height: 56px; touch-action: none; user-select: none; border-radius: 9px; animation: up .35s var(--ease); }
+  .sheet { position: relative; z-index: 1; display: block; width: 46px; height: 56px; overflow: visible; transform: rotate(-5deg); transition: transform .28s var(--ease); filter: drop-shadow(0 1px 1.5px rgba(20,22,26,.3)) drop-shadow(0 8px 12px rgba(20,22,26,.26)); }
+  .sheet .hl { stroke-dasharray: 26; animation: ink .45s .3s var(--ease) backwards; }
+  .tip { position: absolute; top: 50%; right: 34px; height: 36px; margin-top: -18px; padding: 0 24px 0 14px; display: flex; align-items: center; white-space: nowrap; border-radius: 10px; background: #14161A; color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 10px 24px -8px rgba(20,22,26,.5); opacity: 0; transform: translateX(14px); pointer-events: none; transition: opacity .16s, transform .28s var(--ease); }
+  .left .tip { right: auto; left: 34px; padding: 0 14px 0 24px; transform: translateX(-14px); }
+  .pillbox:hover .sheet, .pill:focus-visible .sheet, .hello .sheet { transform: none; } .pillbox:hover .hl { animation: ink2 .4s var(--ease); }
+  .pillbox:hover .tip, .pill:focus-visible .tip, .hello .tip { opacity: 1; transform: none; pointer-events: auto; }
+  .pill:active .sheet { transform: scale(.95); } .pill.dragging { cursor: grabbing; } .pill.dragging .sheet { transform: rotate(4deg) scale(1.05); } .pill.dragging .tip { opacity: 0; }
+  @keyframes ink { from { stroke-dashoffset: 26; } } @keyframes ink2 { from { stroke-dashoffset: 26; } }
+  .dismiss { position: absolute; top: -9px; right: -9px; z-index: 2; width: 22px; height: 22px; border-radius: 50%; background: var(--bg); color: var(--mut); box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgba(20,22,26,.2); display: grid; place-items: center; opacity: 0; transition: opacity .15s; } .dismiss .ic { width: 12px; height: 12px; stroke-width: 2.4; } .pillbox:hover .dismiss, .dismiss:focus-visible { opacity: 1; }
   .panel { position: fixed; right: 20px; top: 20px; width: 408px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); background: var(--bg); border-radius: 20px; box-shadow: var(--pop); display: flex; flex-direction: column; overflow: hidden; animation: in .26s var(--ease); }
   .panel[data-stage=edit], .panel[data-stage=built] { height: calc(100vh - 40px); }
   @keyframes in { from { opacity: 0; transform: translateX(24px); } } @keyframes up { from { opacity: 0; transform: translateY(10px); } } @keyframes fade { from { opacity: 0; } }
@@ -129,7 +139,7 @@
         </section>
         <div class="pillbox">
           <button class="dismiss" data-act="dismiss" aria-label="Hide the button on this page" title="Hide on this page">${ic("x")}</button>
-          <button class="pill" data-act="toggle" title="Tailor resume (drag to move)"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Tailor resume</button>
+          <button class="pill" data-act="toggle" title="Click to open, drag to move">${SHEET}<span class="tip">Tailor resume</span></button>
         </div>
       </div>`;
     root.addEventListener("click", onClick);
@@ -159,6 +169,9 @@
     setStage("start");
     loadFont();
     document.documentElement.appendChild(host);
+    const box = $(".pillbox");     // say what it is when it first appears, then tuck the words away
+    box.classList.add("hello");
+    setTimeout(() => box.classList.remove("hello"), 4000);
   }
 
   const stage = () => panel().dataset.stage;
@@ -190,9 +203,13 @@
     const wrap = $(".wrap"), pill = $(".pill");
     if (alive()) chrome.storage.local.get("pos").then(({ pos = {} }) => {
       const p = pos[location.hostname];
-      if (p) { wrap.style.right = p.right + "px"; wrap.style.bottom = p.bottom + "px"; }
+      if (p) { wrap.style.right = p.right + "px"; wrap.style.bottom = p.bottom + "px"; side(); }
     });
     let start = null, moved = false;
+    // the label opens toward the middle of the page, so it never runs off the screen
+    const side = () => { const r = pill.getBoundingClientRect(); wrap.classList.toggle("left", r.left + r.width / 2 < innerWidth / 2); };
+    pill.addEventListener("pointerenter", side);
+    pill.addEventListener("focus", side);
     pill.addEventListener("pointerdown", (/** @type {PointerEvent} */ e) => {
       start = { x: e.clientX, y: e.clientY, right: parseFloat(getComputedStyle(wrap).right), bottom: parseFloat(getComputedStyle(wrap).bottom) };
       moved = false;
@@ -204,11 +221,12 @@
       if (!moved && Math.hypot(dx, dy) < 5) return;
       moved = true;
       pill.classList.add("dragging");
-      wrap.style.right = Math.min(Math.max(4, start.right - dx), innerWidth - 120) + "px";
-      wrap.style.bottom = Math.min(Math.max(4, start.bottom - dy), innerHeight - 50) + "px";
+      wrap.style.right = Math.min(Math.max(12, start.right - dx), innerWidth - 58) + "px";
+      wrap.style.bottom = Math.min(Math.max(8, start.bottom - dy), innerHeight - 68) + "px";
     });
     pill.addEventListener("pointerup", async () => {
       pill.classList.remove("dragging");
+      side();
       if (moved && alive()) {
         const { pos = {} } = await chrome.storage.local.get("pos");
         pos[location.hostname] = { right: parseFloat(wrap.style.right), bottom: parseFloat(wrap.style.bottom) };

@@ -156,7 +156,7 @@ If an engine isn't available, the keyword matching is used and the page says so.
 ```
 pip install -r requirements-dev.txt
 python -m playwright install chromium   # once, for the extension tests
-python -m pytest -q                      # 248 tests, no AI service used
+python -m pytest -q                      # 249 tests, no AI service used
 TEST_BANK=example python -m pytest -q    # the same, with the sample bank instead of yours
 python tests/benchmark.py                # per-role timing / coverage / overlap table
 npm install && npm run check:ext         # type-check the extension (tsc --checkJs)

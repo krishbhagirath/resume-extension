@@ -388,6 +388,32 @@ def test_website_cannot_use_server(browser):
     page.close()
 
 
+def test_button_label_tucks_away_and_stays_on_screen(browser):
+    """The button says what it does, then only shows the little resume. Its label always opens inward."""
+    page = open_page(browser, "https://jobs.lever.co/acme/5f1c-uuid")
+    label = lambda: page.evaluate("""() => {
+      const t = document.querySelector('resume-tailor-widget').shadowRoot.querySelector('.tip'), b = t.getBoundingClientRect();
+      return { seen: getComputedStyle(t).opacity === '1', inside: b.left >= 0 && b.right <= innerWidth }; }""")
+    try:
+        assert pill(page).inner_text().strip() == "Tailor resume"
+        assert label() == {"seen": True, "inside": True}
+        page.wait_for_timeout(4000)
+        assert not label()["seen"]
+        pill(page).hover()
+        page.mouse.down()
+        page.mouse.move(300, 400, steps=4)
+        page.mouse.move(2, 400, steps=4)                     # all the way to the left edge
+        page.mouse.up()
+        assert page.locator("resume-tailor-widget .panel").is_hidden()    # a drag isn't a click
+        page.mouse.move(500, 50)
+        pill(page).hover()
+        page.wait_for_timeout(500)
+        assert label() == {"seen": True, "inside": True}
+    finally:
+        browser.sw.evaluate("chrome.storage.local.remove('pos')")
+        page.close()
+
+
 def test_zz_stale_copy_after_extension_update_cleans_up(browser):
     """Runs last: reloads the extension, like a Chrome update or a reload in chrome://extensions. The copy of
     the script left in an already-open tab must remove its button (no "Extension context invalidated" errors).
